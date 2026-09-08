@@ -6,7 +6,7 @@ export var maxDuration = 10
 
 var DEFAULT_EMAIL = '***REMOVED***'
 var DEFAULT_PASSWORD = ''***REMOVED***''
-var ADMIN_NAME = 'Mr. Sherif ElSayed'
+var ADMIN_NAME = 'Mr. Wael El-Khadiry'
 
 export async function POST(request) {
   var body
