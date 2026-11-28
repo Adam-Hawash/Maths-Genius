@@ -533,16 +533,16 @@ export function AdminDashboard() {
                     <Label className="text-xs">البريد الإلكتروني الجديد</Label>
                     <Input value={settingsEmail} onChange={(e) => setSettingsEmail(e.target.value)} placeholder="admin@example.com" dir="ltr" type="email" />
                   </div>
-                  <div className="space-y-1.5">
+                  <form onSubmit={(e) => e.preventDefault()} className="space-y-1.5">
                     <Label className="text-xs">كلمة المرور الجديدة (اختياري)</Label>
                     <Input value={settingsNewPass} onChange={(e) => setSettingsNewPass(e.target.value)} placeholder="6 حروف على الأقل" type="password" />
-                  </div>
+                  </form>
                   <div className="border-t pt-4">
                     <p className="text-[10px] text-muted-foreground mb-2">لكي تحفظ التغييرات، أدخل كلمة المرور الحالية:</p>
-                    <div className="space-y-1.5">
+                    <form onSubmit={(e) => e.preventDefault()} className="space-y-1.5">
                       <Label className="text-xs">كلمة المرور الحالية *</Label>
                       <Input value={settingsOldPass} onChange={(e) => setSettingsOldPass(e.target.value)} placeholder="أدخل كلمة المرور الحالية" type="password" className="border-destructive/30 focus-visible:ring-destructive/30" />
-                    </div>
+                    </form>
                   </div>
                   {/* Resend API Key */}
                   <div className="border-t pt-4 space-y-3">
@@ -559,7 +559,10 @@ export function AdminDashboard() {
                         {resendSaving ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
                       </Button>
                     </div>
-                    <Input value={resendApiKey} onChange={(e) => setResendApiKey(e.target.value)} placeholder="re_xxxxxxxxxxxx" dir="ltr" type="password" className="font-mono text-xs" />
+                    {/* (ر19) فورم حقيقي حوالين حقل المفتاح — إسكات تحذير كروم للحقول السرية بره الفورم */}
+                    <form onSubmit={(e) => e.preventDefault()}>
+                      <Input value={resendApiKey} onChange={(e) => setResendApiKey(e.target.value)} placeholder="re_xxxxxxxxxxxx" dir="ltr" type="password" className="font-mono text-xs" />
+                    </form>
                     <p className="text-[10px] text-muted-foreground">يُستخدم لإرسال إشعارات بالبريد للطلاب. احصل عليه من resend.com</p>
                   </div>
                   {/* Hero Developer Portfolio URL */}

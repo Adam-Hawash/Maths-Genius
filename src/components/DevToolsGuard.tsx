@@ -1,6 +1,42 @@
 'use client'
 
 // ============================================================
+// DevToolsGuard — ر19 بطلب المستر الحرفي (إصلاح «العدّ ظهر على 8 وبعدها
+//   اختفى والفيديو رجع شغال والأدوات لسه مفتوحة»):
+//   «بص اديني فتحت الفيديو شغال جاب لي العداد ده والحارس جاب لي على
+//    ثمانية وما عدش ثمانية وحتى ما بداش سبعة ستة جاب لي الخطا ده
+//    وكمل الفيديو عادي فده ايه ده بقى وصلحه لي والنبي بسرعة»
+//   التشخيص الجذري (من كود ر18 نفسه — مفيش غموض):
+//     كل مسارات المسامحة كانت بتقفل من نظرة واحدة — تيك واحد gapNow()
+//     فاضي أو حدث resize واحد بفجوة لحظية = forgive فورًا. وكروم
+//     بيطلق دفقات resize متكسرة لحظة فتح الأدوات (إعادة تخطيط + شريط
+//     تمرير بيتشال + تبديل docking) — وسط الدفق الفجوة بتقرأ لحظة
+//     صفر/أقل من الحد → المسامحة تنطلق والأدوات مفتوحة → العدّ يظهر
+//     على 8 وبعد أول تيك الشاشة تروح والفيديو يكمّل — بالحرف البلاغ.
+//     وعلة مكمّلة: updateBaselines() كانت بتشتغل كل تيك حتى وهي
+//     مسلّحة — أي لحظة كسر في الفجوة الخام بتتمتص في الأساس.
+//   قرار ر19:
+//     1) تجميد خط الأساس طول التسليح — updateBaselines بس وإحنا مش
+//        مسلحين، فمفيش امتصاص لأي لحظة كسر وهو مفتوح.
+//     2) حكم موحّد للمسامحة من غير أي استثناء: مفيش مسامحة من نظرة
+//        واحدة خالص — القرار محتاج 3 تيكات متتالية (≈1.5 ثانية) من
+//        حلقة التيك بس شايفة كل المصادر ساكتة (فجوة نسبية + فجوة
+//        خام لتسليح التحميل + سكوت فخ الكونسول + مفيش حالة عمى
+//        أبعاد)، والـ resize عمره ما بيبدأ التأكيد — بيصفرّه بس.
+//        القفل الحقيقي دائم فالتأكيد بييجي دايمًا (الإصلاح بعد
+//        القفل ≈1.5 ثانية — لسه إحساسها لحظي)، والتلعثمة اللحظية
+//        بتترجع في التيك الجاي فبتتصفّر — دي علة البلاغ بالحرف.
+//     3) resize وهو مسلّح عمره ما بيقرر المسامحة ولا بيبدأ تأكيده —
+//        بيصفرّ التأكيد لو أي إشارة فتح ظهرت بس.
+//     4) حالة العمى (أبعاد أقل من 200) تعتبر «مفتوح» — مفيش مسامحة
+//        في حالة الحارس مش شايف.
+//     5) فخ الكونسول بيتسجّل كمان وهو مسلّح كل 30 ثانية — الكونسول
+//        الحقيقي المفتوح بيعيد رسم الـ object فبتفضل إشارة الـ undocked
+//        حاضرة طول ما هو مفتوح مش بس أول 3 ثواني.
+//   كل قرارات ر18/ر16/ر15 ثابتة بالحرف: صفر debugger، السودة واقفة
+//   طول ما الأدوات مفتوحة، صفر عقوبات، حماية العبث، الأدمن مستثنى،
+//   المهلة من إعداد الأدمن guard_countdown_seconds.
+// ============================================================
 // DevToolsGuard — ر18 بطلب المستر الحرفي (إبادة فخ الـ debugger نهائيًا):
 //   «أنا باجي أفتح الـ developer tools تمام بيجيب لي الـ بتاع دوت اللي هو
 //    بتاع المية، نص الشاشة كده، نص الشاشة يعني برضه ببقى شايف الـ developer
@@ -182,10 +218,9 @@ export function DevToolsGuard() {
     /* ===== الحالة ===== */
     var done = false
     var running = false        /* الشاشة السودة واقفة (الأدوات مفتوحة) */
-    var gapArmed = false       /* التسليح جاي من فجوة النافذة — القفل بيتحس من resize لحظيًا */
     var stalled = false        /* العدّ الاستعراضي خلص — الشاشة تفضل واقفة لحد القفل */
-    var cleanStreak = 0        /* عدّاد سكوت فخ الكونسول الصامت (ر18 — مفيش فخ توقّف خالص) */
     var loadArmed = false      /* (ر18) تسليح فحص التحميل الصامت — مسامحته بمراقبة الفجوة الخام */
+    var closeStreak = 0        /* (ر19) تيكات تأكيد القفل المتتالية — مفيش مسامحة من نظرة واحدة */
     var loadW = 0              /* الفجوة الخام لحظة تسليح التحميل (عرض) */
     var loadH = 0              /* الفجوة الخام لحظة تسليح التحميل (طول) */
     var deadline = 0
@@ -240,6 +275,35 @@ export function DevToolsGuard() {
         if (gh > 160 && desktopFine()) return 'h'
       } catch (e) {}
       return ''
+    }
+
+    /* (ر19) الفجوة الخام من غير خط أساس — لتأكيد قفل تسليح فحص التحميل */
+    function rawGap(): { w: number; h: number } {
+      try {
+        return {
+          w: Math.max(0, (window.outerWidth || 0) - (window.innerWidth || 0)),
+          h: Math.max(0, (window.outerHeight || 0) - (window.innerHeight || 0)),
+        }
+      } catch (e) { return { w: 0, h: 0 } }
+    }
+
+    /* (ر19) هل في إشارة «أدوات مفتوحة» حاسمة في اللحظة الحالية؟
+       الحكم الموحّد اللي بيجمع كل المصادر: الفجوة النسبية + الفجوة
+       الخام (لتسليح التحميل) + إشارة فخ الكونسول الحاضرة + حالة
+       العمى (أبعاد صغيرة = نعتبرها مفتوح، مفيش مسامحة وهي مجهولة) */
+    function openNow(): boolean {
+      try {
+        var iw0 = window.innerWidth || 0
+        var ih0 = window.innerHeight || 0
+        if (iw0 < 200 || ih0 < 200) return true
+      } catch (e) { return true }
+      if (gapNow()) return true
+      if (loadArmed) {
+        var rg = rawGap()
+        if (!(rg.w < loadW - 200 && rg.h < loadH - 200)) return true
+      }
+      if (!noAutomation && (Date.now() - lastSignalHit) < 3000) return true
+      return false
     }
 
     /* (ر18) فخ الـ debugger اتمسح من آخر سطر في الكود — صفر «Paused in
@@ -313,17 +377,16 @@ export function DevToolsGuard() {
     }
 
     /* ===== تسليح: شاشة فورية — من غير أي عقوبة ومرتبطة بالقفل بس ===== */
-    function arm(fromGap: boolean) {
+    function arm() {
       if (done) return
       if (running) return
       if (!readStudent()) return
       running = true
-      gapArmed = fromGap
       deadline = Date.now() + countMs
       armedDurMs = countMs
       stalled = false
       lastShown = -1
-      cleanStreak = 0
+      closeStreak = 0
       loadArmed = false
       pauseMedia()
       renderMode(false)
@@ -334,9 +397,8 @@ export function DevToolsGuard() {
        والتمرير يرجع والفيديو يكمّل — ومفيش أي حاجة بعد كده خالص ===== */
     function forgive() {
       running = false
-      gapArmed = false
       stalled = false
-      cleanStreak = 0
+      closeStreak = 0
       loadArmed = false
       deadline = 0
       lastShown = -1
@@ -350,7 +412,10 @@ export function DevToolsGuard() {
     function tickBody() {
       if (done) return
       tickNo++
-      updateBaselines()
+      /* (ر19) خط الأساس بيتحدّث وإحنا مش مسلحين بس — طول التسليح
+         متجمّد عشان أي لحظة كسر في الفجوة الخام ما تمتصش في الأساس
+         والأدوات تفضل معروفة مفتوحة لحد القفل الحقيقي */
+      if (!running) updateBaselines()
 
       var isStudent = !!readStudent()
       var gap = gapNow()
@@ -358,7 +423,7 @@ export function DevToolsGuard() {
       if (!running) {
         /* 1) الفوري: فجوة فوق الأساس = أدوات مفتوحة الآن */
         if (gap) {
-          arm(true)
+          arm()
         } else if (!noAutomation && isStudent) {
           /* 2) (ر18) فخ الكونسول الصامت — المكشف الوحيد المتبقي غير
              الفجوي (undocked) — من غير أي debugger خالص:
@@ -367,8 +432,7 @@ export function DevToolsGuard() {
              واحدة وقت التحميل وكل 30 ثانية بس (كان كل ثانيتين). */
           if (tickNo === 1 || tickNo % 60 === 0) { try { console.log(trapObj) } catch (e) {} }
           if ((Date.now() - lastSignalHit) < 3000) {
-            cleanStreak = 0
-            arm(false)
+            arm()
           }
         }
       }
@@ -420,37 +484,23 @@ export function DevToolsGuard() {
           }
         } catch (e) {}
 
-        if (running && loadArmed) {
-          /* (ر18) تسليح فحص التحميل الصامت: الأدوات لسه مفتوحة ما دام
-             الفجوة الخام شبه لحظة التسليح — نزلت أكتر من 200px = قفلت
-             فعلاً → إصلاح فوري. وده اللي بيمنع السودة تختفي وهو مفتوح:
-             مفيش «تيك سريع» ولا Continue بيغيّر الفجوة الخام خالص. */
-          try {
-            var cw0 = Math.max(0, (window.outerWidth || 0) - (window.innerWidth || 0))
-            var ch0 = Math.max(0, (window.outerHeight || 0) - (window.innerHeight || 0))
-            if (cw0 < loadW - 200 && ch0 < loadH - 200) forgive()
-          } catch (e) {}
-        }
+        /* (ر19) تسجيل فخ الكونسول وهو مسلّح كل 30 ثانية — الكونسول
+           الحقيقي المفتوح بيعيد رسم الـ object فبتفضل إشارة الـ
+           undocked حاضرة طول ما هو مفتوح */
+        if (!noAutomation && tickNo % 60 === 0) { try { console.log(trapObj) } catch (e) {} }
 
-        if (running && !gapArmed && !loadArmed && gapNow()) {
-          /* (ر18) التسليح كان صامتًا (كونسول) والأدوات بقى ليها فجوة
-             ظاهرة → تحويل تلقائي لتسليح فجوي عشان المسامحة تبقى مربوطة
-             بحالة الأدوات الحقيقية ومتطلعش غلط وهو مفتوح */
-          gapArmed = true
-        }
-        if (gapArmed) {
-          /* شبكة أمان الفجوة: التسليح من الفجوة والفجوة راحت من غير
-             resize = الأدوات قفلت → إصلاح فوري (شغالة من غير جلسة — ر16)
-             — والفجوة مبتختفيش بحقيقة إلا لما الأدوات تتقفل فعلًا
-             — علة «بيختفي على طول» اتحلت بالجذر */
-          if (!gapNow()) forgive()
-        } else if (!noAutomation) {
-          /* (ر18) مسامحة التسليح الصامت (كونسول undocked): سكوت الفخ
-             ≥3 ثواني متواصلة = مفيش تفحص حقيقي شغال → الأدوات قفلت
-             عمليًا → إصلاح فوري. مفيش أي فحص توقّف خالص. */
-          if ((Date.now() - lastSignalHit) < 3000) cleanStreak = 0
-          else if (cleanStreak >= 6) forgive()
-          else cleanStreak++
+        /* (ر19) حكم المسامحة الموحّد — بالحرف إصلاح البلاغ:
+           مفيش مسار بيسامح من نظرة واحدة خالص، والحدث والـ resize
+           عمرهم ما بيبدأوا التأكيد — التيكات 3 متتالية (≈1.5 ثانية)
+           شايفة كل المصادر ساكتة هي الوحيدة اللي بتقرر القفل فعلًا.
+           أي رجعة فجوة/إشارة = تصفير فوري، فتلعثمة دفقة الـ resize
+           لحظة فتح الأدوات عمرها ما تسمح والفيديو يرجع وهو مفتوح
+           زي ما حصل عند المستر. */
+        if (openNow()) {
+          closeStreak = 0
+        } else {
+          closeStreak++
+          if (closeStreak >= 3) forgive()
         }
       }
     }
@@ -460,27 +510,18 @@ export function DevToolsGuard() {
        بيتنادى لحظة docking/undocking/responsive لحظيًا */
     function onResize() {
       if (done) return
-      var preW = baselineW
-      var preH = baselineH
-      var curW = 0
-      var curH = 0
-      try {
-        curW = Math.max(0, (window.outerWidth || 0) - (window.innerWidth || 0))
-        curH = Math.max(0, (window.outerHeight || 0) - (window.innerHeight || 0))
-      } catch (e) {}
-      updateBaselines()
-      var g = gapNow()
-      if (g) {
-        if (!running) arm(true)
-      } else if (running && gapArmed) {
-        forgive()
-      } else if (running) {
-        /* تسليح من الفخ (أدوات مفتوحة قبل التحميل — الفجوة كانت ممتصة
-           في الأساس) والفجوة الحالية نزلت كتير تحت الأساس اللي شفناه
-           قبل كده = الأدوات قفلت → إصلاح فوري بدل انتظار فحص التيك */
-        try {
-          if ((preW > 100 && curW < preW - 50) || (preH > 100 && curH < preH - 50)) forgive()
-        } catch (e) {}
+      if (!running) {
+        /* مش مسلحين: امتصاص الزووم/التغييرات + تسليح لحظي لو فجوة ظهرت */
+        updateBaselines()
+        if (gapNow()) arm()
+        return
+      }
+      /* (ر19) وهو مسلّح: resize عمره ما بيقرر المسامحة ولا بيبدأ تأكيده —
+         ده بالظبط اللي كان بيسمح والأدوات مفتوحة (دفقات resize
+         المتكسرة لحظة فتح الأدوات). الحدث بيصفرّ التأكيد لو أي إشارة
+         فتح ظهرت بس — التأكيد نفسه من تيكات الحلقة خالص. */
+      if (openNow()) {
+        closeStreak = 0
       }
     }
     try { window.addEventListener('resize', onResize) } catch (e) {}
@@ -522,7 +563,7 @@ export function DevToolsGuard() {
           if ((gw0 > 400 && gh0 < 170) || (gh0 > 400 && gw0 < 170)) {
             loadW = gw0
             loadH = gh0
-            arm(false)
+            arm()
             loadArmed = true
           }
         } catch (e) {}

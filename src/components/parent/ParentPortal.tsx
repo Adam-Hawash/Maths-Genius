@@ -543,10 +543,13 @@ export function ParentPortal() {
                 <Label className="text-xs">رقم تليفون الطالب</Label>
                 <Input value={fPhone} onChange={function (e) { setFPhone(e.target.value) }} placeholder="01xxxxxxxxx" dir="ltr" inputMode="numeric" />
               </div>
-              <div className="space-y-1">
+              {/* (ر19) فورم حقيقي حوالين حقل الباسورد — إسكات تحذير كروم
+                 «Password field is not contained in a form» (من غير زرار
+                 submit فEnter ما بيغيّر أي سلوك) */}
+              <form onSubmit={function (e) { e.preventDefault() }} className="space-y-1">
                 <Label className="text-xs">{addMode === 'link' ? 'باسورد الطالب في المنصة' : 'باسورد جديد للطالب'}</Label>
                 <Input value={fPwd} onChange={function (e) { setFPwd(e.target.value) }} type="password" dir="ltr" />
-              </div>
+              </form>
               {addMode === 'create' && (
                 <div className="space-y-1">
                   <Label className="text-xs">الصف الدراسي</Label>

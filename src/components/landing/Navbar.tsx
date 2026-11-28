@@ -485,7 +485,9 @@ function AdminLoginDialog() {
             دخول المشرفين
           </DialogTitle>
         </DialogHeader>
-        <div className="space-y-4 pt-2">
+        {/* (ر19) فورم حقيقي حوالين حقول دخول المشرفين — إسكات تحذير كروم
+           «Password field is not contained in a form» + Enter بيدخل لوحده */}
+        <form className="space-y-4 pt-2" onSubmit={(e) => { e.preventDefault(); if (!loading) handleLogin() }}>
           <div className="space-y-2">
             <Label htmlFor="admin-dialog-email" className="text-foreground">
               البريد الإلكتروني
@@ -496,7 +498,6 @@ function AdminLoginDialog() {
               placeholder="البريد الإلكتروني"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && !loading && handleLogin()}
               dir="ltr"
               className="min-h-[44px]"
               disabled={loading}
@@ -513,7 +514,6 @@ function AdminLoginDialog() {
               placeholder="كلمة المرور"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && !loading && handleLogin()}
               dir="ltr"
               className="min-h-[44px]"
               disabled={loading}
@@ -524,8 +524,8 @@ function AdminLoginDialog() {
             <p className="text-xs text-center text-muted-foreground animate-pulse">{statusMsg}</p>
           )}
           <Button
+            type="submit"
             className="w-full min-h-[44px] font-semibold"
-            onClick={handleLogin}
             disabled={loading}
           >
             {loading ? (
@@ -537,7 +537,7 @@ function AdminLoginDialog() {
               'دخول لوحة التحكم'
             )}
           </Button>
-        </div>
+        </form>
       </DialogContent>
     </Dialog>
   )
