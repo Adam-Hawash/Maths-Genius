@@ -553,7 +553,8 @@ export function PlayerSettingsPanel() {
               {channel === 'sms' && provider.toLowerCase() === 'twilio' && (
                 <>
                   <div className="space-y-1"><Label className="text-xs">Account SID</Label><Input value={username} onChange={(e) => setUsername(e.target.value)} dir="ltr" /></div>
-                  <div className="space-y-1"><Label className="text-xs">Auth Token</Label><Input value={password} onChange={(e) => setPassword(e.target.value)} type="password" dir="ltr" /></div>
+                  {/* (ر19) فورم حقيقي حوالين حقل الـ Token السري — إسكات تحذير كروم «Password field is not contained in a form» */}
+                  <form onSubmit={(e) => e.preventDefault()} className="space-y-1"><Label className="text-xs">Auth Token</Label><Input value={password} onChange={(e) => setPassword(e.target.value)} type="password" dir="ltr" /></form>
                 </>
               )}
             </div>

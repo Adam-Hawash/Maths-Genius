@@ -161,7 +161,9 @@ export function ParentRegisterView() {
         <div className="relative rounded-2xl p-[2px] bg-gradient-to-br from-gold-400 via-gold-600 to-gold-400">
           <Card className="rounded-2xl border-0 shadow-lg">
             <CardContent className="p-5">
-              <div className="space-y-4">
+              {/* (ر19) فورم حقيقي حوالين حقول التسجيل — إسكات تحذير كروم
+                 «Password field is not contained in a form» + Enter بيسجل */}
+              <form className="space-y-4" onSubmit={function (e) { e.preventDefault(); handleRegister() }}>
                 <div className="rounded-xl border border-primary/30 bg-primary/5 px-4 py-3">
                   <p className="text-[13px] leading-relaxed text-foreground">
                     <span className="font-bold">إزاي بيشتغل؟</span> بنربط حسابك بحساب ابنك الموجود في المنصة — فلازم بيانات ابنك تكون زي ما هي متسجلة بالظبط، ورقم تليفونك الشخصي يكون هو المسجل على حسابه.
@@ -236,9 +238,9 @@ export function ParentRegisterView() {
                     </div>
                   </div>
                 </div>
-                <Button className="w-full min-h-[44px] font-semibold" onClick={handleRegister} disabled={loading}>{loading ? (<><Loader2 className="h-4 w-4 ml-2 animate-spin" />جاري التسجيل...</>) : 'اعمل حساب ولي أمر'}</Button>
-                <p className="text-center text-sm text-muted-foreground">مسجل قبل كده؟ <button onClick={function () { setView('parent-login') }} className="text-primary font-medium hover:underline cursor-pointer">سجل دخولك</button></p>
-              </div>
+                <Button type="submit" className="w-full min-h-[44px] font-semibold" disabled={loading}>{loading ? (<><Loader2 className="h-4 w-4 ml-2 animate-spin" />جاري التسجيل...</>) : 'اعمل حساب ولي أمر'}</Button>
+                <p className="text-center text-sm text-muted-foreground">مسجل قبل كده؟ <button type="button" onClick={function () { setView('parent-login') }} className="text-primary font-medium hover:underline cursor-pointer">سجل دخولك</button></p>
+              </form>
             </CardContent>
           </Card>
         </div>
@@ -292,21 +294,22 @@ export function ParentLoginView() {
         <div className="relative rounded-2xl p-[2px] bg-gradient-to-br from-gold-400 via-gold-600 to-gold-400">
           <Card className="rounded-2xl border-0 shadow-lg">
             <CardContent className="p-6">
-              <div className="space-y-4">
+              {/* (ر19) فورم حقيقي حوالين حقول الدخول — إسكات تحذير كروم
+                 «Password field is not contained in a form» + Enter بيدخل */}
+              <form className="space-y-4" onSubmit={function (e) { e.preventDefault(); handleLogin() }}>
                 <ParentPhoneField value={phone} onChange={setPhone} placeholder="رقم تليفونك الشخصي" id="pl-phone" />
                 <ParentPasswordField value={password} onChange={setPassword} placeholder="باسوردك الشخصي" id="pl-password" />
                 <button
-                  type="button"
+                  type="submit"
                   className="w-full min-h-[44px] font-semibold inline-flex items-center justify-center gap-2 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 disabled:pointer-events-none transition-colors px-4 py-2 cursor-pointer relative z-10"
-                  onClick={handleLogin}
                   disabled={loading}
                   style={{ WebkitTapHighlightColor: 'transparent', position: 'relative', zIndex: 10 }}
                 >
                   {loading ? (<><Loader2 className="h-4 w-4 ml-2 animate-spin" />استنى شوية...</>) : 'ادخل حسابك'}
                 </button>
-                <p className="text-center text-sm text-muted-foreground">لسه مش عامل حساب؟ <button onClick={function () { setView('parent-register') }} className="text-primary font-medium hover:underline cursor-pointer">اعمل حساب ولي أمر</button></p>
-                <p className="text-center text-sm text-muted-foreground">انت طالب؟ <button onClick={function () { setView('auth-login') }} className="text-primary font-medium hover:underline cursor-pointer">سجل دخولك من هنا</button></p>
-              </div>
+                <p className="text-center text-sm text-muted-foreground">لسه مش عامل حساب؟ <button type="button" onClick={function () { setView('parent-register') }} className="text-primary font-medium hover:underline cursor-pointer">اعمل حساب ولي أمر</button></p>
+                <p className="text-center text-sm text-muted-foreground">انت طالب؟ <button type="button" onClick={function () { setView('auth-login') }} className="text-primary font-medium hover:underline cursor-pointer">سجل دخولك من هنا</button></p>
+              </form>
             </CardContent>
           </Card>
         </div>

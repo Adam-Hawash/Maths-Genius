@@ -283,7 +283,11 @@ export function LoginView() {
         <div className="relative rounded-2xl p-[2px] bg-gradient-to-br from-gold-400 via-gold-600 to-gold-400">
           <Card className="rounded-2xl border-0 shadow-lg">
             <CardContent className="p-6">
-              <div className="space-y-4">
+              {/* (ر19) فورم حقيقي حوالين حقول الدخول — كروم كان بيطرد
+                 «[DOM] Password field is not contained in a form» على حقل
+                 الباسورد كل مرة (الخطا الأحمر اللي المستر شافه في الكونسول)
+                 + Enter بقى بيسجل دخول مباشرة */}
+              <form className="space-y-4" onSubmit={function (e) { e.preventDefault(); handleStudentLogin() }}>
                 {deviceBlockMsg && (
                   <div className="rounded-xl border-2 border-red-500 bg-red-50 dark:bg-red-950/40 p-4 text-center" role="alert">
                     <p className="text-sm font-extrabold text-red-700 dark:text-red-300 leading-relaxed" style={{ whiteSpace: 'pre-line' }}>{deviceBlockMsg}</p>
@@ -292,19 +296,18 @@ export function LoginView() {
                 <PhoneField value={studentPhone} onChange={setStudentPhone} placeholder={T('رقم الهاتف', 'Phone number')} id="login-phone" />
                 <PasswordField value={studentPassword} onChange={setStudentPassword} placeholder={T('كلمة المرور', 'Password')} id="login-password" />
                 <button
-                  type="button"
+                  type="submit"
                   className="w-full min-h-[44px] font-semibold inline-flex items-center justify-center gap-2 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 disabled:pointer-events-none transition-colors px-4 py-2 cursor-pointer relative z-10"
-                  onClick={handleStudentLogin}
                   disabled={studentLoading}
                   style={{ WebkitTapHighlightColor: 'transparent', position: 'relative', zIndex: 10 }}
                 >
                   {studentLoading ? (<><Loader2 className="h-4 w-4 ml-2 animate-spin" />{T('استنى شوية...', 'One moment...')}</>) : T('ادخل لحسابك', 'Enter your account')}
                 </button>
-                <p className="text-center text-sm text-muted-foreground">{T('عندك حساب؟', 'Have an account?')} <button onClick={function () { setView('auth-register') }} className="text-primary font-medium hover:underline cursor-pointer">{T('اعمل حساب جديد', 'Create one')}</button></p>
+                <p className="text-center text-sm text-muted-foreground">{T('عندك حساب؟', 'Have an account?')} <button type="button" onClick={function () { setView('auth-register') }} className="text-primary font-medium hover:underline cursor-pointer">{T('اعمل حساب جديد', 'Create one')}</button></p>
                 {/* (و45 بطلب المستر) سطر «انت ولي أمر وعايز تتابع ابنك؟ ادخل من هنا» اتشال من
                    صفحة الدخول — دخول ولي الأمر شغال من نفس الصفحة أوتوماتيك (و44:
                    لو مطابقة الطالب فشلت بيتحقق /api/parents/login تلقائيًا) */}
-              </div>
+              </form>
             </CardContent>
           </Card>
         </div>
@@ -405,7 +408,9 @@ export function RegisterView() {
         <div className="relative rounded-2xl p-[2px] bg-gradient-to-br from-gold-400 via-gold-600 to-gold-400">
           <Card className="rounded-2xl border-0 shadow-lg">
             <CardContent className="p-5">
-              <div className="space-y-4">
+              {/* (ر19) فورم حقيقي حوالين حقول التسجيل — إسكات تحذير كروم
+                 «Password field is not contained in a form» + Enter بيسجل */}
+              <form className="space-y-4" onSubmit={function (e) { e.preventDefault(); handleRegister() }}>
                 {/* (2026-و37) نوع الحساب: طالب أو ولي أمر — طلب المستر */}
                 <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-muted">
                   <button type="button" className="min-h-[40px] rounded-lg bg-primary text-primary-foreground text-sm font-bold cursor-pointer" aria-current="true">حساب طالب</button>
@@ -444,9 +449,9 @@ export function RegisterView() {
                   </div>
                 </div>
                 <PhoneField value={parentPhone} onChange={setParentPhone} placeholder="رقم هاتف ولي الأمر" id="reg-parent-phone" error={errors.parentPhone} />
-                <Button className="w-full min-h-[44px] font-semibold" onClick={handleRegister} disabled={loading}>{loading ? (<><Loader2 className="h-4 w-4 ml-2 animate-spin" />جاري التسجيل...</>) : 'اعمل الحساب'}</Button>
-                <p className="text-center text-sm text-muted-foreground">عندك حساب؟ <button onClick={function () { setView('auth-login') }} className="text-primary font-medium hover:underline cursor-pointer">سجل دخولك</button></p>
-              </div>
+                <Button type="submit" className="w-full min-h-[44px] font-semibold" disabled={loading}>{loading ? (<><Loader2 className="h-4 w-4 ml-2 animate-spin" />جاري التسجيل...</>) : 'اعمل الحساب'}</Button>
+                <p className="text-center text-sm text-muted-foreground">عندك حساب؟ <button type="button" onClick={function () { setView('auth-login') }} className="text-primary font-medium hover:underline cursor-pointer">سجل دخولك</button></p>
+              </form>
             </CardContent>
           </Card>
         </div>
