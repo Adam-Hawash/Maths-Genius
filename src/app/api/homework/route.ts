@@ -173,14 +173,23 @@ export async function POST(request: NextRequest) {
       })
     })
 
+    /* (ر21) واجب مجدول في المستقبل = صفر إشعارات لحظة الإنشاء — طلب المستر
+       (رفع الملازم بجدولة أسبوعية): كل الواجبات بتتضاف مرة واحدة، فلو الإشعار
+       اتولد فورًا لكل واجب مستقبلي كان كل الطلاب هياخدوا عشرات إشعارات «واجب
+       جديد» اليوم عن واجبات مش ظاهرة لهم أصلًا. الواجب المجدول بيظهر في تاب
+       الواجبات في ميعاده والطالب يشوف بادج الجديد من الجرس طبيعي — والإشعار
+       الفوري موجود زي ما هو للواجب الفوري أو المجدول في الماضي */
+    var scheduledFuture = !!(scheduledDate && scheduledDate.getTime() > Date.now() + 60000)
     /* (و44) إشعار للطلاب المستهدفين: واجب جديد */
     var assignIds: string[] = []
     try {
       var nIds: string[] = []
       try { var tp = JSON.parse(targetIds); if (Array.isArray(tp)) nIds = tp.filter(Boolean) } catch (e) {}
       assignIds = nIds.slice()
-      /* (و45) await — الإشعار بيتكتب قبل الرد */
+      if (!scheduledFuture) {
+        /* (و45) await — الإشعار بيتكتب قبل الرد */
         try { await notifyStudents({ studentIds: nIds, grade: storeGrade(String(grade || '')), type: 'homework', title: '📚 واجب جديد: ' + String(title), body: 'دخل من تاب الواجبات وسلّمه قبل ميعاده' }) } catch (nE) {}
+      }
     } catch (nE) {}
 
     /* (Z-30) إشعار أولياء الأمور بالإسناد الجديد — طلب المستر: «يجي رسالة
@@ -188,7 +197,7 @@ export async function POST(request: NextRequest) {
        الرد ما يستنيش. لو مفيش استهداف محدد → طلاب الصف المستهدف كلهم */
     var hwGrade = String(grade || '')
     var hwTitle = String(title || '')
-    after(async function () {
+    if (!scheduledFuture) after(async function () {
       try {
         var ids = assignIds.slice()
         if (!ids.length && hwGrade) {
