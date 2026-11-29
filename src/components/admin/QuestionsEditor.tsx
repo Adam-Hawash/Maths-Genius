@@ -453,7 +453,12 @@ export function QuestionsEditorDialog({ open, onOpenChange, title, apiPath, item
                   placeholder="نص السؤال… (يدعم الكسور \\frac{أ}{ب} والأسوس x^2)"
                 />
 
-                {/* المعاينة الحية — ظاهرة على طول (زي ما الطالب هيشوفها بالظبط) */}
+                {/* المعاينة الحية — ظاهرة على طول (زي ما الطالب هيشوفها بالظبط)
+                    (ر22 — طلب المستر) المعاينة ممنوع تعلّم الإجابة الصحيحة —
+                    «اسئلة تكون لوحدها والاجابات الطالب ميشوفهاش هو اللي يحلها» —
+                    الاختيارات بتتعرض سليمة من غير علامة ✓ ولا تلوين، الإجابة الصحيحة
+                    بتتظبط من الراديو تحت في المحرر (منطقة الأدمن) وما بتظهرش للطالب
+                    غير في مراجعة ما بعد التسليم بس */}
                 {q.question.trim() && (
                   <div className="rounded-md border border-primary/25 bg-primary/5 p-2.5 text-sm" dir="ltr" style={{ textAlign: 'left' }}>
                     <p className="text-[9px] font-bold text-muted-foreground mb-1" dir="rtl" style={{ textAlign: 'right' }}>👁️ المعاينة (زي ما الطالب هيشوفها):</p>
@@ -463,8 +468,8 @@ export function QuestionsEditorDialog({ open, onOpenChange, title, apiPath, item
                         {q.options.map(function (o, oi) {
                           if (!o.trim()) return null
                           return (
-                            <p key={oi} className={'text-xs ' + (oi === q.correct ? 'text-emerald-600 font-bold' : '')}>
-                              {String.fromCharCode(65 + oi)}. <FractionText text={o} /> {oi === q.correct ? '✓' : ''}
+                            <p key={oi} className="text-xs">
+                              {String.fromCharCode(65 + oi)}. <FractionText text={o} />
                             </p>
                           )
                         })}
