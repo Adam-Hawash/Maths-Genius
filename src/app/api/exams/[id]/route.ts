@@ -211,12 +211,26 @@ export async function PUT(
 }
 
 // DELETE /api/exams/[id] - حذف الامتحان
+/* (ر22 — تأمين) حذف الامتحان كان مفتوح لأي حد — بقى للأدمن بس
+   (نفس نمط PATCH: adminId من الكويري أو البودي + isAdmin) */
 export async function DELETE(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const { id } = await params
+
+    /* (ر22) حارس الأدمن — adminId من الكويري أو من البودي */
+    var adminIdDel: string | null = request.nextUrl.searchParams.get('adminId')
+    if (!adminIdDel) {
+      try {
+        var bodyDel = await request.json()
+        if (bodyDel && bodyDel.adminId) adminIdDel = String(bodyDel.adminId)
+      } catch (e) {}
+    }
+    if (!(await isAdmin(adminIdDel))) {
+      return NextResponse.json({ error: 'غير مسموح — الحذف للأدمن بس' }, { status: 401 })
+    }
 
     const existing = await db.exam.findUnique({ where: { id } })
     if (!existing) {
