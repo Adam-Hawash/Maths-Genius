@@ -434,7 +434,7 @@ function AdminLoginDialog() {
 
   const handleLogin = async () => {
     if (!email || !password) {
-      toast.error('الرجاء إدخال البريد وكلمة المرور')
+      toast.error('الرجاء إدخال اسم المستخدم وكلمة المرور')
       return
     }
     if (loading) return // Prevent double-submit
@@ -486,22 +486,25 @@ function AdminLoginDialog() {
           </DialogTitle>
         </DialogHeader>
         {/* (ر19) فورم حقيقي حوالين حقول دخول المشرفين — إسكات تحذير كروم
-           «Password field is not contained in a form» + Enter بيدخل لوحده */}
-        <form className="space-y-4 pt-2" onSubmit={(e) => { e.preventDefault(); if (!loading) handleLogin() }}>
+           «Password field is not contained in a form» + Enter بيدخل لوحده
+           (ر20) noValidate + حقل نصي عادي — بيانات دخول المستر اسم مستخدم
+           «math genius» مش بريد @ وكنروم كان بيرفض يرسل الفورم بubble إنجليزي
+           «Please include an '@'» قبل ما الطلب يوصل للسيرفر أصلًا */}
+        <form noValidate className="space-y-4 pt-2" onSubmit={(e) => { e.preventDefault(); if (!loading) handleLogin() }}>
           <div className="space-y-2">
             <Label htmlFor="admin-dialog-email" className="text-foreground">
-              البريد الإلكتروني
+              اسم المستخدم أو البريد الإلكتروني
             </Label>
             <Input
               id="admin-dialog-email"
-              type="email"
-              placeholder="البريد الإلكتروني"
+              type="text"
+              placeholder="اسم المستخدم"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               dir="ltr"
               className="min-h-[44px]"
               disabled={loading}
-              autoComplete="email"
+              autoComplete="username"
             />
           </div>
           <div className="space-y-2">

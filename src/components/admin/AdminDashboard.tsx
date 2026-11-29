@@ -530,8 +530,10 @@ export function AdminDashboard() {
               ) : (
                 <div className="space-y-4">
                   <div className="space-y-1.5">
-                    <Label className="text-xs">البريد الإلكتروني الجديد</Label>
-                    <Input value={settingsEmail} onChange={(e) => setSettingsEmail(e.target.value)} placeholder="admin@example.com" dir="ltr" type="email" />
+                    {/* (ر20) حقل نصي عادي — بيانات الأدمن اسم مستخدم «math genius»
+                       مش بريد @ وكنروم كان بيطرد التعديل بubble إنجليزي */}
+                    <Label className="text-xs">اسم المستخدم أو البريد الجديد</Label>
+                    <Input value={settingsEmail} onChange={(e) => setSettingsEmail(e.target.value)} placeholder="اسم المستخدم أو البريد الإلكتروني" dir="ltr" type="text" autoComplete="username" />
                   </div>
                   <form onSubmit={(e) => e.preventDefault()} className="space-y-1.5">
                     <Label className="text-xs">كلمة المرور الجديدة (اختياري)</Label>
