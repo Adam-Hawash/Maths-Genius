@@ -146,6 +146,12 @@ export async function PUT(
     const body = await request.json()
     const { title, content, grade, questions } = body
 
+    /* (ر23) الكتابة للأدمن بس — نفس بوابة PATCH وDELETE ر22 (كانت مفتوحة لأي حد
+       يعدل أسئلة الواجبات والإجابات من غير أي صلاحية) */
+    if (!(await isAdmin(body && body.adminId))) {
+      return NextResponse.json({ error: 'غير مسموح' }, { status: 401 })
+    }
+
     const existing = await db.homework.findUnique({ where: { id } })
     if (!existing) {
       return NextResponse.json({ error: 'الواجب غير موجود' }, { status: 404 })

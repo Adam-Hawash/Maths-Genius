@@ -183,6 +183,11 @@ export async function PUT(
     const body = await request.json()
     const { title, content, grade, questions, models, modelMode, fixedModel } = body
 
+    /* (ر23) الكتابة للأدمن بس — نفس بوابة PATCH وDELETE ر22 */
+    if (!(await isAdmin(body && body.adminId))) {
+      return NextResponse.json({ error: 'غير مسموح' }, { status: 401 })
+    }
+
     const existing = await db.exam.findUnique({ where: { id } })
     if (!existing) {
       return NextResponse.json({ error: 'الامتحان غير موجود' }, { status: 404 })
