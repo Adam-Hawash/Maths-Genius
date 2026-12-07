@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { sweepAssignmentNotifications } from '@/lib/assignment-notify'
 import { db } from '@/lib/db'
 import { ensureParentNotificationsTable, normalizeParentPhone } from '@/lib/parent-notify'
 
@@ -42,6 +43,8 @@ async function resolveParent(parentId: string): Promise<any> {
 
 export async function GET(request: NextRequest) {
   try {
+    /* (2026-و97) الماسح الخامل — تحذيرات الـ 24 ساعة والتأخير لولي الأمر */
+    try { await sweepAssignmentNotifications() } catch (sE) { console.error('[parent-notif] sweep error (ignored):', sE) }
     var parentId = new URL(request.url).searchParams.get('parentId') || ''
     if (!parentId) {
       return NextResponse.json({ error: 'طلب ناقص' }, { status: 400 })

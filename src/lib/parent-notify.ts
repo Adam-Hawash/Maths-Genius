@@ -29,6 +29,7 @@
 //     → مفيش اشتراكات = مفيش إشعار خارجي، والإشعار الداخلي شغال زي ما هو
 // ============================================================
 import { db } from '@/lib/db'
+import { gradeVariants } from '@/lib/grade-names'
 import { sendParentPush } from '@/lib/push'
 
 /* ============================================================
@@ -488,5 +489,111 @@ export async function notifyParentOfPendingReminder(opts: { studentId: string; k
     await dispatchParentNotice(targets, studentName, message, payload)
   } catch (e) {
     console.error('[parent-notify] reminder notify failed (ignored):', e)
+  }
+}
+
+/* ============================================================
+   (2026-دفع) إشعار ولي الأمر بنتيجة مراجعة الدفع — طلب المستر:
+   «لما الطالب يدفع والدفع بتاعه يتقبل يجي له إشعار على الموبايل
+   للطالب وولي الأمر» — القبول والرفض كل واحد بنصه، وبيوصل
+   إشعار داخلي + Web Push بصورة المنصة. أي فشل بيتلقط بصمت.
+   ============================================================ */
+export async function notifyParentsOfPayment(opts: { studentId: string; approved: boolean; amount?: string | number; method?: string }): Promise<void> {
+  try {
+    if (!opts || !opts.studentId) return
+    await ensureParentNotificationsTable()
+    var studentName = ''
+    try {
+      var stu: any = await db.$queryRawUnsafe('SELECT name FROM Student WHERE id = ? LIMIT 1', String(opts.studentId))
+      stu = stu || []
+      if (stu.length) studentName = String(stu[0].name || '')
+    } catch (eS) {}
+    var targets = await collectParentTargets(String(opts.studentId), '')
+    if (!targets.length) return
+    var amount = String(opts.amount || '')
+    var method = String(opts.method || '')
+    var message = opts.approved
+      ? 'تم قبول دفع ابنك' + (studentName ? ' (' + studentName + ')' : '') + (amount ? ' بمبلغ ' + amount + ' جنيه' : '') + (method ? ' عن طريق ' + method : '') + ' — المحتوى المدفوع بقى متاح لحسابه.'
+      : 'اترفض دفع ابنك' + (studentName ? ' (' + studentName + ')' : '') + (amount ? ' بمبلغ ' + amount + ' جنيه' : '') + ' — كلم المستر لو حابب تراجع معاه.'
+    var icon = '/push-icon.png'
+    try { icon = await resolveParentPushIcon() } catch (eI) {}
+    await dispatchParentNotice(targets, studentName || 'ولي الأمر', message, {
+      title: opts.approved ? '✅ تم قبول الدفع' : '❌ الدفع اترفض',
+      body: message,
+      url: '/#parent-login',
+      tag: 'parent-payment-' + (opts.approved ? 'ok' : 'no') + '-' + Date.now(),
+      icon: icon,
+    })
+  } catch (e) {
+    console.error('[parent-notify] payment notify failed (ignored):', e)
+  }
+}
+
+/* ============================================================
+   (2026-محتوى) إشعار ولي الأمر بالمحتوى الجديد — زي منصة مستر شريف:
+   «لما ينزل فيديو/واجب/امتحان جديد لصف ابنه يوصله إشعار» —
+   بيستهدف أولياء أمور الطلاب النشطين في الصف (أو الطلاب المحددين)
+   بإشعار داخلي + Web Push. أي فشل بيتلقط بصمت.
+   ============================================================ */
+export async function notifyParentsOfNewContent(opts: { studentIds?: string[]; grade?: string; kind: 'exam' | 'homework' | 'announcement' | 'book' | 'video'; title: string; body?: string; siteUrl?: string }): Promise<void> {
+  try {
+    if (!opts || !opts.title) return
+    await ensureParentNotificationsTable()
+
+    /* 1) طلبة الصف (بمطابقة كل صيغ الصف القديمة) أو قايمة طلبة محددة */
+    var ids: string[] = Array.isArray(opts.studentIds) ? opts.studentIds.filter(Boolean) : []
+    if (ids.length === 0 && opts.grade) {
+      try {
+        var vs = gradeVariants(String(opts.grade))
+        var ph = vs.map(function () { return '?' }).join(',')
+        var rowsG: any = await db.$queryRawUnsafe(
+          "SELECT id FROM Student WHERE status IN ('approved','paid','active') AND grade IN (" + ph + ')',
+          ...vs
+        )
+        ids = (rowsG || []).map(function (r: any) { return String(r.id) })
+      } catch (eG) { ids = [] }
+    }
+    if (ids.length === 0) return
+
+    /* 2) كل أرقام أولياء الأمور المرتبطين بالطلبة دول — من غير تكرار */
+    var targets: string[] = []
+    var pushTarget = function (raw: any) {
+      var n = normalizeParentPhone(String(raw || ''))
+      if (n && targets.indexOf(n) === -1) targets.push(n)
+    }
+    var CHUNK = 60
+    for (var ci = 0; ci < ids.length; ci += CHUNK) {
+      var slice = ids.slice(ci, ci + CHUNK)
+      var ph2 = slice.map(function () { return '?' }).join(',')
+      try {
+        var s1: any = await db.$queryRawUnsafe('SELECT id, parentPhone FROM Student WHERE id IN (' + ph2 + ')', ...slice)
+        for (var a = 0; a < (s1 || []).length; a++) pushTarget(s1[a] && s1[a].parentPhone)
+      } catch (e1) {}
+      try {
+        var s2: any = await db.$queryRawUnsafe('SELECT phone FROM Parent WHERE studentId IN (' + ph2 + ')', ...slice)
+        for (var b = 0; b < (s2 || []).length; b++) pushTarget(s2[b] && s2[b].phone)
+      } catch (e2) {}
+      try {
+        var s3: any = await db.$queryRawUnsafe('SELECT p.phone FROM Parent p INNER JOIN ParentStudent ps ON ps.parentId = p.id WHERE ps.studentId IN (' + ph2 + ')', ...slice)
+        for (var c = 0; c < (s3 || []).length; c++) pushTarget(s3[c] && s3[c].phone)
+      } catch (e3) {}
+    }
+    if (!targets.length) return
+
+    /* 3) نص الرسالة والـ Push */
+    var kindLabel = opts.kind === 'homework' ? 'واجب جديد 📚' : opts.kind === 'exam' ? 'امتحان جديد 📝' : opts.kind === 'book' ? 'كتاب جديد 📖' : opts.kind === 'video' ? 'فيديو جديد 🎬' : 'إعلان جديد 📣'
+    var gradeLabel = String(opts.grade || '')
+    var message = 'في ' + kindLabel.replace(/ 📚| 📝| 📖| 🎬| 📣/g, '') + ': ' + String(opts.title || '').slice(0, 110) + (gradeLabel ? ' — الصف: ' + gradeLabel : '')
+    var icon = '/push-icon.png'
+    try { icon = await resolveParentPushIcon() } catch (eI) {}
+    await dispatchParentNotice(targets, gradeLabel || 'المنصة', message, {
+      title: kindLabel,
+      body: String(opts.body || 'تابع مع ابني/بنتي من شاشة ولي الأمر').slice(0, 160),
+      url: opts.siteUrl || '/#parent-login',
+      tag: 'parent-content-' + opts.kind,
+      icon: icon,
+    })
+  } catch (e) {
+    console.error('[parent-notify] new-content notify failed (ignored):', e)
   }
 }
