@@ -7,6 +7,7 @@
 // أي فشل بيرجع 200 فاضي — الإشعارات مش سبب لكسر البورتال
 // ============================================================
 import { NextRequest, NextResponse } from 'next/server'
+import { sweepAssignmentNotifications } from '@/lib/assignment-notify'
 import { db } from '@/lib/db'
 
 async function ensureTable(): Promise<void> {
@@ -18,6 +19,9 @@ async function ensureTable(): Promise<void> {
 
 export async function GET(request: NextRequest) {
   try {
+    /* (2026-و97) الماسح الخامل — تحذيرات الـ 24 ساعة والتأخير بتتولد أول ما
+       الطالب يفتح إشعاراته (سقف تشغيل 45 ثانية + مفتاح منع تكرار) */
+    try { await sweepAssignmentNotifications() } catch (sE) { console.error('[notif] sweep error (ignored):', sE) }
     var studentId = new URL(request.url).searchParams.get('studentId') || ''
     if (!studentId) return NextResponse.json({ notifications: [], unreadCount: 0 })
     await ensureTable()

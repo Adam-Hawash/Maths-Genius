@@ -215,6 +215,47 @@ export function DevToolsGuard() {
         .catch(function () {})
     } catch (e) {}
 
+    /* ===== (ر20) قفل مدخلات المتصفح — طلب المستر الحرفي:
+       «أنا مش عايز أفتح كليك يمين ومش عايز أفتح الديفلوبر تولز» =====
+       كليك يمين + F12 + Ctrl/Cmd+Shift+I/J/C + Ctrl/Cmd+U مقفولين
+       بتنبيه لطيف بيتشال لوحده — من غير أي رفض ولا عقوبة ولا
+       تسجيل مخالفة. الأدمن مستثنى زي باقي الحارس. اللي يفتح الأدوات
+       من التلات نقط أو أي طريق تاني بيمسكه كشف الفجوة/الكونسول فوق. */
+    function gentleNotice() {
+      try {
+        var old = document.getElementById('mg-input-notice')
+        if (old && old.parentNode) old.parentNode.removeChild(old)
+        var n = document.createElement('div')
+        n.id = 'mg-input-notice'
+        n.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#111827;color:#fff;border:1px solid rgba(255,255,255,.15);border-radius:99px;padding:10px 18px;font:800 13px system-ui,-apple-system,Segoe UI,sans-serif;direction:rtl;box-shadow:0 8px 24px rgba(0,0,0,.35)'
+        n.textContent = '🛡️ كليك يمين وأدوات المطوّر مقفولة على المنصة'
+        document.body.appendChild(n)
+        setTimeout(function () { try { if (n.parentNode) n.parentNode.removeChild(n) } catch (e) {} }, 2200)
+      } catch (e) {}
+    }
+    function onCtxMenu(ev: Event) {
+      try { ev.preventDefault(); ev.stopPropagation() } catch (e) {}
+      gentleNotice()
+    }
+    function onKeyDown(ev: KeyboardEvent) {
+      try {
+        var key = ev.key || ''
+        var code = ev.keyCode || 0
+        var isF12 = key === 'F12' || code === 123
+        var isDevtoolsCombo = (ev.ctrlKey || ev.metaKey) && ev.shiftKey && (key === 'I' || key === 'i' || key === 'J' || key === 'j' || key === 'C' || key === 'c')
+        var isViewSource = (ev.ctrlKey || ev.metaKey) && (key === 'U' || key === 'u')
+        if (isF12 || isDevtoolsCombo || isViewSource) {
+          ev.preventDefault()
+          ev.stopPropagation()
+          gentleNotice()
+        }
+      } catch (e) {}
+    }
+    try {
+      document.addEventListener('contextmenu', onCtxMenu, true)
+      document.addEventListener('keydown', onKeyDown, true)
+    } catch (e) {}
+
     /* ===== الحالة ===== */
     var done = false
     var running = false        /* الشاشة السودة واقفة (الأدوات مفتوحة) */
@@ -680,6 +721,8 @@ export function DevToolsGuard() {
       try { document.removeEventListener('fullscreenchange', onFsChange) } catch (e) {}
       try { document.removeEventListener('webkitfullscreenchange', onFsChange) } catch (e) {}
       try { clearInterval(timer) } catch (e) {}
+      try { document.removeEventListener('contextmenu', onCtxMenu, true) } catch (e) {}
+      try { document.removeEventListener('keydown', onKeyDown, true) } catch (e) {}
     }
   }, [])
   return null
