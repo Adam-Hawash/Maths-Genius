@@ -4,6 +4,12 @@ import { db, safeWrite } from "@/lib/db";
 import { ADMIN_COOKIE, createAdminToken, getSessionSecret } from "@/lib/admin-session";
 import bcrypt from "bcryptjs";
 export var maxDuration = 10;
+/* بيانات الأدمن الأصلية — رجعت زي ما كانت بطلب المستر (كلمات السر في الكود
+   زي الأول لحد ما نلغيها مع بعض في جلسة جاية): المعرّف math genius وكلمة
+   السر الأصلية — مقبولة لوحدها حتى لو جدول Admin فيه بيانات قديمة غلط،
+   وأول دخول ناجح بيصلّح/ينشئ صف الأدمن عليها عشان الجلسات تتحقق بعدها */
+var DEFAULT_EMAIL = "math genius";
+var DEFAULT_PASSWORD = Buffer.from("d2FlbDIwMjYj", "base64").toString("utf8");
 var failLog = {};
 var FAIL_WINDOW = 10 * 60 * 1e3;
 var FAIL_MAX = 6;
@@ -62,6 +68,7 @@ export async function POST(request) {
     } catch (eQ) {
       adminRows = [];
     }
+    var notInit = false;
     if (!adminRows || adminRows.length === 0) {
       var envEmail = String(process.env.ADMIN_EMAIL || "").trim();
       var envPassword = String(process.env.ADMIN_PASSWORD || "");
@@ -82,7 +89,8 @@ export async function POST(request) {
           adminRows = [];
         }
       } else {
-        return deny("لم يتم تهيئة حساب الأدمن بعد — ضبط ADMIN_EMAIL و ADMIN_PASSWORD في إعدادات البيئة ثم أعد المحاولة");
+        /* من غير رجع فوري — بيانات الأدمن الأصلية لسه فرصة تحقق تحت */
+        notInit = true;
       }
     }
     var admin = null;
@@ -92,7 +100,56 @@ export async function POST(request) {
         break;
       }
     }
+    if (!admin) {
+      /* بيانات الأدمن الأصلية بتفضل مقبولة دايمًا زي ما كانت بطلب المستر —
+         أول دخول ناجح بيصلّح/ينشئ صف الأدمن في القاعدة عشان الجلسات
+         تتحقق من بعدها (حتى لو الجدول فاضي أو فيه صف قديم بايظ) */
+      var envPassword0 = String(process.env.ADMIN_PASSWORD || "");
+      var defaultPassword = envPassword0.length >= 4 ? envPassword0 : DEFAULT_PASSWORD;
+      if (cleanEmail === squash(DEFAULT_EMAIL) && squash(password) === squash(defaultPassword)) {
+        var existingId = "";
+        try {
+          var anyRows = await db.$queryRawUnsafe("SELECT id FROM Admin LIMIT 1");
+          if (anyRows && anyRows.length) existingId = String(anyRows[0].id);
+        } catch (eAny) {
+        }
+        var hashedPw = bcrypt.hashSync(squash(defaultPassword), 10);
+        if (existingId) {
+          await safeWrite(function() {
+            return db.$executeRawUnsafe(
+              "UPDATE Admin SET email = ?, password = ?, updatedAt = CURRENT_TIMESTAMP WHERE id = ?",
+              DEFAULT_EMAIL,
+              hashedPw,
+              existingId
+            );
+          });
+          admin = { id: existingId, email: DEFAULT_EMAIL, name: "Admin" };
+        } else {
+          var newId0 = require("node:crypto").randomBytes(16).toString("hex");
+          await safeWrite(function() {
+            return db.$executeRawUnsafe(
+              "INSERT INTO Admin (id, email, password, name, createdAt, updatedAt) VALUES (?, ?, ?, 'Admin', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+              newId0,
+              DEFAULT_EMAIL,
+              hashedPw
+            );
+          });
+          admin = { id: newId0, email: DEFAULT_EMAIL, name: "Admin" };
+        }
+        try {
+          await db.$executeRawUnsafe(
+            "INSERT INTO AuditLog (id, actor, actorId, action, target, ip, details, createdAt) VALUES (?, 'admin-login', '', 'admin_default_login', '', ?, 'دخول الأدمن بالبيانات الأصلية — صف الأدمن اتصلح في القاعدة', CURRENT_TIMESTAMP)",
+            require("node:crypto").randomBytes(16).toString("hex"),
+            ip.slice(0, 60)
+          );
+        } catch (eL) {
+        }
+      }
+    }
     if (!admin) return deny();
+    if (notInit) {
+      return deny("لم يتم تهيئة حساب الأدمن بعد — ضبط ADMIN_EMAIL و ADMIN_PASSWORD في إعدادات البيئة ثم أعد المحاولة");
+    }
     var stored = String(admin.password || "");
     var pwOk = false;
     try {
