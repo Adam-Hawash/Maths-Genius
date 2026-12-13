@@ -10,6 +10,7 @@ import { DevToolsGuard } from "@/components/DevToolsGuard";
 import { FloatingInstallButton } from "@/components/InstallPwaButton";
 import { DeviceMessages } from "@/components/DeviceMessages";
 import { LangBoot } from "@/lib/i18n";
+import { GATE_PATCH } from "@/lib/gate";
 const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"]
@@ -125,6 +126,10 @@ export default async function RootLayout({
     className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground`}
     style={{ fontFamily: "Cairo, sans-serif" }}
   >
+        {/* بوابة العملاء — بتشتغل قبل أي كود تاني: كل نداءات API من
+            المنصة بتبعت X-App-Gate، ونداءات الكونسول اليدوية بترجّع
+            Forbidden من الـ middleware بطلب المستر الحرفي */}
+        <script dangerouslySetInnerHTML={{ __html: GATE_PATCH }} />
         <ThemeProvider><RadixDirection>{children}</RadixDirection></ThemeProvider>
         {
     /* (و64) قراءة اللغة المحفوظة وتطبيقها على <html> */
