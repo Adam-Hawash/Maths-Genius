@@ -1,6 +1,7 @@
 
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 const SOCIAL_KEYS = ['social_facebook', 'social_whatsapp_channel', 'social_instagram']
 
@@ -22,6 +23,11 @@ export async function GET() {
 
 export async function PUT(request: Request) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     const body = await request.json()
     for (const [key, value] of Object.entries(body)) {
       if (SOCIAL_KEYS.includes(key)) {

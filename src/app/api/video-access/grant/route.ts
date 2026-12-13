@@ -1,10 +1,16 @@
 // @ts-nocheck
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 // POST /api/video-access/grant - Admin grants free access to a student for a video
 export async function POST(request: NextRequest) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     const { videoId, studentId } = await request.json()
 
     if (!videoId || !studentId) {
@@ -29,6 +35,11 @@ export async function POST(request: NextRequest) {
 // DELETE /api/video-access/grant - Admin removes access
 export async function DELETE(request: NextRequest) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate2 = await verifyAdminRequest()
+    if (!admGate2) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     const { videoId, studentId } = await request.json()
 
     if (!videoId || !studentId) {

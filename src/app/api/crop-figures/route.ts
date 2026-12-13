@@ -16,6 +16,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { cropFiguresServerSide } from '@/lib/server-figures'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export const runtime = 'nodejs'
 export const maxDuration = 120
@@ -35,6 +36,11 @@ function countMissing(qs: any[]): number {
 
 export async function POST(request: NextRequest) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var contentType = request.headers.get('content-type') || ''
     var questions: any[] = []
     var cropSrc: { base64?: string; buffer?: Buffer; name?: string; mime?: string } | null = null

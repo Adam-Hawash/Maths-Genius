@@ -245,6 +245,13 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const { title, content, grade, filePath, fileType, questions, models, modelMode, fixedModel, passScore, answerKeyPath, answerKeyType, thumbnail, showResult, timeLimitMin, scheduledAt, endsAt, targetStudentIds, targetGroupIds } = body
 
+    /* (وN8-مج) إضافة امتحان للأدمن المسجل فقط — كان مفتوح لأي حد على
+       الإنترنت يضيف امتحانات ويعبّي أسئلة واجابات من أدوات المطوّر */
+    var exAdmin = await isAdmin(body.adminId)
+    if (!exAdmin) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
+
     if (!title || !grade) {
       return NextResponse.json({ error: 'Title and grade are required' }, { status: 400 })
     }

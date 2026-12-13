@@ -5,6 +5,7 @@ import { db } from '@/lib/db'
 // الذكاء الاصطناعي الحاسم — بدل ما يفضل بادج «محتاج تصحيح» معلق للأبد
 import { regradeExamResult, regradeHomeworkResult, gradesLookPending, questionsHaveWriting } from '@/lib/regrade-core'
 import { resolveQuestionsForStudent } from '@/lib/exam-models'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 /* Parse a JSON column that may be a string or already-parsed */
 function parseJsonCol(col: any): any {
@@ -126,6 +127,11 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    const admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     const { id } = await params
 
     // Ensure tables exist

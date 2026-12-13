@@ -20,6 +20,7 @@ import { db, safeWrite } from '@/lib/db'
 import { ensureArenaTables, makeId } from '@/lib/arena'
 import { callGemini as callGeminiCentral, hasGeminiKey } from '@/lib/gemini'
 import { parseAIJsonRobust } from '@/lib/ai-json'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export const runtime = 'nodejs'
 export const maxDuration = 120
@@ -46,6 +47,12 @@ export async function GET(request: NextRequest) {
 
     /* ===== قائمة الأدمن ===== */
     if (mode === 'list') {
+      /* (وN8-مج) قايمة بنك الأسئلة بالإجابات الصحيحة — للأدمن المسجل فقط.
+         جولة الطالب العشوائية ولوحة الترتيب بتفضل مفتوحة */
+      var admGateList = await verifyAdminRequest()
+      if (!admGateList) {
+        return NextResponse.json({ ok: false, error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+      }
       var rows = await db.$queryRawUnsafe('SELECT * FROM ChallengeBankQuestion ORDER BY createdAt DESC LIMIT 500')
       var list = (rows || []).map(function (r: any) { return mapBankQ(r, true) })
       return NextResponse.json({ ok: true, questions: list, count: list.length })
@@ -117,6 +124,12 @@ function buildExtractPrompt(mimeType: string, fileName: string): string {
 
 export async function POST(request: Request) {
   try {
+    /* (وN8-مج) كل أ actions البنك (رفع/استخراج/حذف/تشغيل-إيقاف/مسح الكل) —
+       للأدمن المسجل فقط. قراية الأسئلة للطالب في GET بتفضل مفتوحة */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ ok: false, error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     await ensureArenaTables()
     var contentType = String(request.headers.get('content-type') || '')
 

@@ -10,12 +10,18 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { finishPendingForHomeworkResult, finishPendingForExamResult } from '@/lib/finish-pending'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
 
 export async function POST(req: NextRequest) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var body: any = null
     try { body = await req.json() } catch (e) {}
     var kind = String((body && body.kind) || 'homework')

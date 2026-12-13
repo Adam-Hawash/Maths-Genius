@@ -10,6 +10,7 @@
 // ============================================================
 import crypto from 'crypto'
 import { db } from '@/lib/db'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 // ثابت ومستقر — التوكنات قصيرة العمر (ساعتين) فالتغيير مش ضروري
 const TOKEN_SECRET = process.env.VIDEO_TOKEN_SECRET || 'vguard-9f2k-stable-2026'
@@ -56,13 +57,24 @@ export function mediaIdFromPath(filePath: string): string {
 }
 
 export async function isAdmin(adminId: string | null | undefined): Promise<boolean> {
-  if (!adminId) return false
+  /* ============================================================
+     (وN8-مج) إقفال ثغرة تجاوز الأدمن — كان الفحص بيثق في رقم adminId
+     جاي من المتصفح كبارامتر عادي، والرقم ده كان بيتسرب من
+     /api/admin/settings لأي حد من غير تسجيل دخول — فبعد كده أي حد
+     يقدر يقول للسيرفر «أنا الأدمن» ويضيف ويحذف فيديوهات وواجبات
+     وامتحانات ويمنح صلاحيات. ده بالحرف اللي الواد عمله.
+     دلوقتي: الفحص من جلسة الأدمن الموقعة بس (كوكي HttpOnly بتوقع
+     HMAC-SHA256 بسر على السيرفر) — الرقم الجاي من المتصفح ما
+     بيتاخدش بالاعتبار خالص. كل الراووتات اللي بتنادي isAdmin
+     اتأمنت بضغطة واحدة من هنا
+     ============================================================ */
+  var _ignoredLegacyParam = String(adminId || '')
+  void _ignoredLegacyParam
   try {
-    const a = await db.admin.findUnique({ where: { id: String(adminId) } })
-    return Boolean(a)
-  } catch {
-    return false
-  }
+    var sessAdmin = await verifyAdminRequest()
+    if (sessAdmin) return true
+  } catch (e) {}
+  return false
 }
 
 // ===== Self-heal لجدول تذاكر التشغيل =====

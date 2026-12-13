@@ -18,6 +18,7 @@ import { isWritingQuestion, splitEmbeddedOptions } from '@/lib/question-figures'
    والسيرفر بقى إنقاذ بس عبر /api/crop-figures) */
 import { db } from '@/lib/db'
 import { directDownloadCandidates, isHtmlContentType, extractDriveFileId, buildConfirmedDriveUrl } from '@/lib/drive-url'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export const runtime = 'nodejs'
 export const maxDuration = 180
@@ -95,6 +96,11 @@ function parseAIJson(text: string): any | null {
 
 export async function POST(request) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var formData = await request.formData()
     var questionFile = formData.get('file') || formData.get('questionFile')
     var fileUrl = formData.get('fileUrl') || formData.get('questionUrl') || ''

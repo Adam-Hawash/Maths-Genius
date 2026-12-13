@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 // ============================================================
 // (24-b) نشر إعادة تسمية الصف الدراسي — طلب المستر:
@@ -38,6 +39,11 @@ function esc(value: string): string {
 
 export async function POST(request: NextRequest) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var body = await request.json()
     var renames = body && body.renames
     if (!Array.isArray(renames) || renames.length === 0) {

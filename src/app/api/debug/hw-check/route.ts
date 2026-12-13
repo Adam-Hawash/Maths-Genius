@@ -1,10 +1,16 @@
 // @ts-nocheck
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 // Debug endpoint: trace homework results for a student
 // GET /api/debug/hw-check?studentId=xxx
 export async function GET(request: NextRequest) {
+  /* (وN8-مج) راوت تشخيص بيرجّع إجابات ونتايج الطلاب — للأدمن المسجل فقط */
+  var dbgAdmin = await verifyAdminRequest()
+  if (!dbgAdmin) {
+    return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+  }
   const { searchParams } = new URL(request.url)
   const studentId = searchParams.get('studentId')
 

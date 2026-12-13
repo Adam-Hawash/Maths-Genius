@@ -23,6 +23,7 @@ import { callGemini as callGeminiCentral, hasGeminiKey } from '@/lib/gemini'
 import { repairCorruptMath } from '@/lib/math-text'
 import { parseAIJsonArrayRobust } from '@/lib/ai-json'
 import { isWritingQuestion } from '@/lib/question-figures'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -101,6 +102,11 @@ function finalizeQuestion(q: any): any | null {
 
 export async function POST(request: NextRequest) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     if (!hasGeminiKey()) {
       return NextResponse.json({ error: 'مفتاح Gemini مش متظبط — ضيفه في Environment Variables' }, { status: 500 })
     }

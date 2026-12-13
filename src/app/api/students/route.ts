@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, safeWrite } from '@/lib/db'
+import { verifyAdminRequest, getSessionSecret } from '@/lib/admin-session'
 import { makeLibsqlClient, ensureSchema } from '@/lib/ensure-schema'
 /* (S-4a — توحيد الصفوف) المرجع الموحد: قراءة = gradeWhere، كتابة = storeGrade */
 import { gradeWhere, storeGrade } from '@/lib/grade-names'
@@ -127,6 +128,26 @@ function cleanId(v: any): string {
 }
 
 // أنواع الأجهزة المسموح تخزينها: موبايل/تابلت/كمبيوتر
+/* ============================================================
+   (وN8-مج) تنظيف رد الطالب — الأسرار ما بتخرجش من السيرفر أبدًا:
+   كلمة السر + معرّفات وبصمات الجهاز (اللي كانت بتظهر في أدوات
+   المطوّر ومنها الـ IP والبصمات). الدخول والتسجيل بيشتغلوا عادي
+   لكن الرد نضيف من أي حاجة بتستخدم في التزوير أو التعقب
+   ============================================================ */
+function scrubStudentOut(s: any): any {
+  if (!s) return s
+  try {
+    var c = Object.assign({}, s)
+    delete c.password
+    delete c.deviceId
+    delete c.deviceFp
+    delete c.deviceTraits
+    delete c.creationDeviceId
+    delete c.creationDeviceFp
+    return c
+  } catch (e) { return s }
+}
+
 var DEVICE_TYPES = ['mobile', 'tablet', 'computer']
 function pickDeviceType(v: any): string {
   return typeof v === 'string' && DEVICE_TYPES.indexOf(v) !== -1 ? v : ''
@@ -353,7 +374,24 @@ export async function GET(request: NextRequest) {
           }
         }
 
-        return NextResponse.json({ students: [{ ...student, watchedVideoCount: 0 }], total: 1, page: 1, pageSize: 1, totalPages: 1 }, { headers: noStore })
+        /* (وN8-مج) تتبع الدخول اتنقل للسيرفر نفسه — راوت track-login بقى
+           للأدمن بس فالعدّ بيحصل هنا مضمون 100% (كان بيحدث من نداء منفصل
+           من المتصفح بيتقفل بالبوابة الجديدة) */
+        try {
+          var trackedStudent = await db.student.update({
+            where: { id: student.id },
+            data: { loginCount: { increment: 1 }, lastLogin: new Date() },
+          })
+          ;(student as any).loginCount = trackedStudent.loginCount
+          ;(student as any).lastLogin = trackedStudent.lastLogin
+        } catch (tErr1) {}
+        try {
+          await db.studentActivity.create({
+            data: { studentId: student.id, action: 'login', details: 'Login #' + ((student as any).loginCount || '') },
+          })
+        } catch (tErr2) {}
+
+        return NextResponse.json({ students: [{ ...scrubStudentOut(student), watchedVideoCount: 0 }], total: 1, page: 1, pageSize: 1, totalPages: 1 }, { headers: noStore })
       } catch (loginErr: any) {
         console.error('Student login error:', loginErr)
         return NextResponse.json(
@@ -364,6 +402,19 @@ export async function GET(request: NextRequest) {
     }
 
     // ===== قائمة الطلاب (لوحة التحكم) =====
+    /* ============================================================
+       (وN8-مج) بوابة جلسة الأدمن الموقعة — قايمة الطلاب للأدمن المسجل بس.
+       أي نداء من غير جلسة موقعة بيرجّع 401 فورًا بدون أي بايت بيانات
+       (ده كان بالحرف اللي بيحصل لو حد كتب fetch('/api/students') من
+       الكونسول — كان بيرجّع كل الطلاب بكلمات السر)
+       ============================================================ */
+    var listAdmin = await verifyAdminRequest()
+    if (!listAdmin) {
+      return NextResponse.json(
+        { error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' },
+        { status: 401 }
+      )
+    }
     var where: Record<string, unknown> = {}
     /* (S-4a — توحيد الصفوف) كل صيغ نفس الصف مع بعض */
     if (grade) where.grade = gradeWhere(grade)
@@ -425,7 +476,7 @@ export async function GET(request: NextRequest) {
     })
 
     return NextResponse.json({
-      students: studentsWithStats,
+      students: studentsWithStats.map(function (x: any) { return scrubStudentOut(x) }),
       total: total,
       page: page,
       pageSize: pageSize,
@@ -552,13 +603,17 @@ export async function POST(request: NextRequest) {
       })
     } catch (_) {}
 
-    fetch((process.env.NEXT_PUBLIC_BASE_URL || '') + '/api/notify-admin', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ studentName: name, studentPhone: phone, studentGrade: grade, parentName: parentName, parentPhone: parentPhone }),
+    /* (وN8-مج) الإشعار الداخلي موثّع بـ internalKey = سر جلسات الأدمن
+       (notify-admin بقى للأدمن بس — والسر ده مش موجود في المتصفح أبدًا) */
+    getSessionSecret().then(function (internalKey: string) {
+      return fetch((process.env.NEXT_PUBLIC_BASE_URL || '') + '/api/notify-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentName: name, studentPhone: phone, studentGrade: grade, parentName: parentName, parentPhone: parentPhone, internalKey: internalKey }),
+      })
     }).catch(function () {})
 
-    return NextResponse.json({ message: 'Student created', student: student }, { status: 201 })
+    return NextResponse.json({ message: 'Student created', student: scrubStudentOut(student) }, { status: 201 })
   } catch (error: any) {
     console.error('Student create error:', error)
     return NextResponse.json({ error: 'Failed to create student: ' + (error.message || 'Unknown error') }, { status: 500 })

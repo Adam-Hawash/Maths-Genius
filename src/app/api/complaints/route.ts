@@ -13,6 +13,7 @@ import { NextResponse } from 'next/server'
 import { storeGrade } from '@/lib/grade-names'
 import { db, safeWrite } from '@/lib/db'
 import { ensureDeviceMessageTables } from '@/lib/device-messages'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export var maxDuration = 10
 
@@ -146,6 +147,15 @@ export async function GET(request: Request) {
     var url = new URL(request.url)
     var studentId = cleanText(url.searchParams.get('studentId'), 64)
     var status = cleanText(url.searchParams.get('status'), 20)
+
+    /* (وN8-مج) قايمة كل الشكاوى (بأسامي وأرقام الطلبة) للأدمن المسجل فقط —
+       فرع ?studentId= بيفضل مفتوح لأنه شكاوى الطالب نفسه */
+    if (!studentId) {
+      var admGate = await verifyAdminRequest()
+      if (!admGate) {
+        return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+      }
+    }
 
     var rows: any[] = []
     if (studentId) {

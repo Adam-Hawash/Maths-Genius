@@ -11,6 +11,7 @@
 // @ts-nocheck
 import { NextRequest, NextResponse } from 'next/server'
 import { db, safeWrite } from '@/lib/db'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,6 +39,11 @@ function readChannel(raw: any) {
 
 export async function GET() {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ ok: false, error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var row = await db.siteConfig.findUnique({ where: { key: KEY } })
     if (!row || !row.value) return NextResponse.json({ ok: true, channel: readChannel(null), hasSecrets: false })
     var saved = readChannel(JSON.parse(row.value))
@@ -62,6 +68,11 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate2 = await verifyAdminRequest()
+    if (!admGate2) {
+      return NextResponse.json({ ok: false, error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var body = await request.json()
     var cfg = readChannel(body)
     /* لو المستر ساب السر متقنّع زي ما رجع من الـ GET → نحتفظ بالقيمة القديمة */

@@ -16,6 +16,7 @@ import { db, safeWrite } from '@/lib/db'
 import { ensureArenaTables } from '@/lib/arena'
 import { callGemini, hasGeminiKey, parseGeminiJson } from '@/lib/gemini'
 import ZAI from 'z-ai-web-dev-sdk'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -156,6 +157,11 @@ async function geminiMindMap(userContent: string): Promise<any | null> {
 
 export async function GET() {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ ok: false, error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     await ensureArenaTables()
     var rows = await db.$queryRawUnsafe('SELECT * FROM MindMap ORDER BY createdAt DESC LIMIT 100')
     var maps = (rows || []).map(function (m: any) {
@@ -180,6 +186,11 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate2 = await verifyAdminRequest()
+    if (!admGate2) {
+      return NextResponse.json({ ok: false, error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     await ensureArenaTables()
     var body = await request.json().catch(function () { return ({} as any) })
     var action = String(body.action || '')

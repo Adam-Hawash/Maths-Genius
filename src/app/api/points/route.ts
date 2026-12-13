@@ -18,9 +18,22 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { ensureLedgerTable, syncLedger, newManualLedgerId } from '@/lib/points-ledger'
+import { verifyAdminRequest } from '@/lib/admin-session'
+
+/* (وN8-مج) الراوت ده كله للوحة الأدمن بس: بيرجّع كل الطلاب بتليفوناتهم
+   ونقطهم، وبيسمح لإي حد يزود ويخصم نقط — كان مفتوح بالكامل */
+async function pointsAdminGate() {
+  var adm = await verifyAdminRequest()
+  if (!adm) {
+    return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+  }
+  return null
+}
 
 // GET — نقاط كل الطلاب بالتفصيل (للوحة الأدمن)
 export async function GET() {
+  var _g = await pointsAdminGate()
+  if (_g) return _g
   try {
     await syncLedger()
 
@@ -85,6 +98,8 @@ export async function GET() {
 
 // POST — زود/خصم نقاط لطالب معين
 export async function POST(req: NextRequest) {
+  var _g = await pointsAdminGate()
+  if (_g) return _g
   try {
     var body: any = null
     try { body = await req.json() } catch (e) {}
@@ -125,6 +140,8 @@ export async function POST(req: NextRequest) {
 
 // DELETE — تراجع عن تعديل يدوي (صفوف manual بس — النتايج الحقيقية محمية)
 export async function DELETE(req: NextRequest) {
+  var _g = await pointsAdminGate()
+  if (_g) return _g
   try {
     var body: any = null
     try { body = await req.json() } catch (e) {}

@@ -8,11 +8,17 @@ import { NextResponse } from 'next/server'
 /* (S-4a — توحيد الصفوف) المرجع الموحد */
 import { storeGrade } from '@/lib/grade-names'
 import { db, safeWrite } from '@/lib/db'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export const runtime = 'nodejs'
 
 export async function POST(request) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var formData = await request.formData()
     var type = formData.get('type') || 'exam'
     var grade = formData.get('grade') || ''

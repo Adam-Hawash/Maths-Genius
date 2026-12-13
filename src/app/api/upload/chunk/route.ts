@@ -29,6 +29,7 @@
 // ============================================================
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export const runtime = 'nodejs'
 export const maxDuration = 120
@@ -169,6 +170,10 @@ async function tryAssemble(uploadId: string, fileName: string, category: string)
 
 export async function POST(request: NextRequest) {
   try {
+    /* (وN8-مج) بوابة أدمن — استثناء واحد للطلاب: رفع صور إجابات الواجبات
+       (category = 'homework-answers' من كيبورد الطالب) — باقي التصنيفات
+       (كتب/امتحانات/معرض/ثمبنيلز...) للأدمن المسجل فقط */
+    var admGate = await verifyAdminRequest()
     await ensureChunkTable()
     cleanupStale()
 
@@ -183,7 +188,11 @@ export async function POST(request: NextRequest) {
         var fRows: any[] = await db.$queryRawUnsafe(
           'SELECT "fileName", category FROM UploadChunk WHERE "uploadId" = ? LIMIT 1', fUp
         ) as any[]
-        var fRes = await tryAssemble(fUp, String(jbody.fileName || (fRows[0] && fRows[0].fileName) || ''), String(jbody.category || (fRows[0] && fRows[0].category) || 'general'))
+        var fCat = String(jbody.category || (fRows[0] && fRows[0].category) || 'general')
+        if (!admGate && fCat !== 'homework-answers') {
+          return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+        }
+        var fRes = await tryAssemble(fUp, String(jbody.fileName || (fRows[0] && fRows[0].fileName) || ''), fCat)
         if (!fRes) return NextResponse.json({ done: false, received: 0, message: 'الأجزاء لسه ناقصة' })
         if (fRes.error) return NextResponse.json({ error: fRes.error }, { status: 400 })
         return NextResponse.json(fRes)
@@ -199,6 +208,11 @@ export async function POST(request: NextRequest) {
     var totalChunks = parseInt(String(fd.get('totalChunks') || '1'), 10)
     var fileName = String(fd.get('fileName') || (file && file.name) || 'upload')
     var category = String(fd.get('category') || 'general').substring(0, 32)
+
+    /* (وN8-مج) غير التصنيف الخاص بإجابات الواجبات — للأدمن المسجل فقط */
+    if (!admGate && category !== 'homework-answers') {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
 
     if (!uploadId || !/^[\w-]{6,80}$/.test(uploadId)) {
       return NextResponse.json({ error: 'uploadId غير صالح' }, { status: 400 })

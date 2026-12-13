@@ -25,6 +25,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { normalizeWaPhone } from '@/lib/parent-message'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export const dynamic = 'force-dynamic'
 
@@ -112,6 +113,11 @@ async function readError(res: Response): Promise<string> {
 
 export async function POST(request: NextRequest) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ ok: false, error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var body = await request.json()
     var message = String((body && body.message) || '').trim()
     var kind = String((body && body.kind) || 'parent')

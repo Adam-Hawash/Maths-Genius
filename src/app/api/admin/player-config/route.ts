@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db, safeWrite } from '@/lib/db'
 import { sanitizePlayerConfig } from '@/lib/player-config'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,6 +19,11 @@ var KEY = 'player_config'
 
 export async function GET() {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ ok: false, error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var row = await db.siteConfig.findUnique({ where: { key: KEY } })
     if (!row || !row.value) return NextResponse.json({ ok: true, config: null })
     return NextResponse.json({ ok: true, config: sanitizePlayerConfig(JSON.parse(row.value)) })
@@ -28,6 +34,11 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate2 = await verifyAdminRequest()
+    if (!admGate2) {
+      return NextResponse.json({ ok: false, error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var body = await request.json()
     var config = sanitizePlayerConfig(body && body.config ? body.config : body)
     var value = JSON.stringify(config)

@@ -30,6 +30,7 @@ import { repairModelJson, repairCorruptMath } from '@/lib/math-text'
 import { parseAIJsonArrayRobust } from '@/lib/ai-json'
 /* (و45) تصنيف موحّد اختياري/مقالي — سؤال له اختيارات صور = اختياري مش مقالي */
 import { isWritingQuestion, splitEmbeddedOptions } from '@/lib/question-figures'
+import { verifyAdminRequest } from '@/lib/admin-session'
 /* (و53) القص من صور الصفحات الواطية اتشال — قص المتصفح من المستند المفتوح
    بجودة كاملة هو المصدر الأساسي، والسيرفر إنقاذ بس (/api/crop-figures) */
 
@@ -213,6 +214,11 @@ async function extractBatch(pages: any[], mode: 'all' | 'top', count: number): P
 
 export async function POST(request: NextRequest) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     if (!hasGeminiKey()) {
       return NextResponse.json({ error: 'مفتاح Gemini مش متظبط — ضيفه في Environment Variables' }, { status: 500 })
     }

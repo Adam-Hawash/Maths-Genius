@@ -23,6 +23,7 @@
    ============================================================ */
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { verifyAdminRequest } from '@/lib/admin-session'
 import { gradeVariants, normalizeGrade } from '@/lib/grade-names'
 
 /* توحيد أسماء الصفوف — نفس منطق /api/students/analytics بالظبط */
@@ -55,6 +56,12 @@ function examPassed(score: number, maxScore: number, passScore: number): boolean
 }
 
 export async function GET(request: NextRequest) {
+  /* (وN8-مج) التقارير فيها أسماء وتليفونات الطلاب ودرجاتهم — للأدمن المسجل فقط،
+     كان الراوت ده مفتوح لأي حد على الإنترنت */
+  var repAdmin = await verifyAdminRequest()
+  if (!repAdmin) {
+    return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+  }
   try {
     const { searchParams } = new URL(request.url)
     const type = searchParams.get('type') || 'student'

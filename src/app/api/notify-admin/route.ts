@@ -1,10 +1,25 @@
 
 import { NextResponse } from 'next/server'
 import { Resend } from 'resend'
+import { verifyAdminRequest, getSessionSecret } from '@/lib/admin-session'
 
 export async function POST(request: Request) {
   try {
     const body = await request.json()
+    /* (وN8-مج) للأدمن المسجل فقط + نداء داخلي موثّع من السيرفر نفسه
+       (تسجيل طالب جديد بيبعت إشعار للأدمن من راوت التسجيل بـ internalKey
+       = سر جلسات الأدمن نفسه — مش موجود في المتصفح أبدًا) */
+    var admGate = await verifyAdminRequest()
+    var internalOk = false
+    if (!admGate && body && typeof body.internalKey === 'string' && body.internalKey.length >= 16) {
+      try {
+        var _sessSecret = await getSessionSecret()
+        internalOk = body.internalKey === _sessSecret
+      } catch (eS) {}
+    }
+    if (!admGate && !internalOk) {
+      return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
+    }
     const { studentName, studentPhone, studentGrade, parentName, parentPhone } = body
 
     const resendApiKey = process.env.RESEND_API_KEY

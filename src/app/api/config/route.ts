@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { NextResponse } from 'next/server'
 import { db, safeWrite } from '@/lib/db'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 var DEFAULTS = {
   // === Navbar ===
@@ -187,6 +188,12 @@ export async function GET(request) {
 
 export async function PUT(request) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — الكونفج العام (GET) بيفضل مفتوح لأنه
+       بيتقري في كل صفحات الموقع، بس الكتابة من لوحة الأدمن فقط */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var body = await request.json()
     var keys = Object.keys(body)
 

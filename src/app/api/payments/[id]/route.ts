@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { notifyStudent } from '@/lib/notify'
 import { notifyParentsOfPayment } from '@/lib/parent-notify'
 import { db } from '@/lib/db'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 // PUT /api/payments/[id] - Approve or reject a payment (admin)
 export async function PUT(
@@ -11,6 +12,11 @@ export async function PUT(
   var id = (await params).id
 
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var body = await request.json()
     var status = body.status || ''
     var adminNotes = body.adminNotes || ''
@@ -118,6 +124,11 @@ export async function DELETE(
   var id = (await params).id
 
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate2 = await verifyAdminRequest()
+    if (!admGate2) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     await db.payment.delete({ where: { id } })
     return NextResponse.json({ success: true })
   } catch (error) {

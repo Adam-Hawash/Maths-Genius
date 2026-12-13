@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 /* (S-4a — توحيد الصفوف) المرجع الموحد: كتابة = storeGrade */
 import { storeGrade } from '@/lib/grade-names'
 import { db } from '@/lib/db'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export const runtime = 'nodejs'
 
@@ -110,6 +111,15 @@ export async function GET(request: NextRequest) {
     var status = url.searchParams.get('status') || ''
     var studentId = url.searchParams.get('studentId') || ''
     var pageSize = parseInt(url.searchParams.get('pageSize') || '100')
+
+    /* (وN8-مج) قايمة كل الدفعات (بيانات طلبة وإيصالات) للأدمن المسجل فقط —
+       فرع ?studentId= بيفضل مفتوح لأنه دفعات الطالب نفسه */
+    if (!studentId) {
+      var admGate = await verifyAdminRequest()
+      if (!admGate) {
+        return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+      }
+    }
 
     var where: any = {}
     if (status && status !== 'all') {

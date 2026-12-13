@@ -4,6 +4,7 @@ import { db } from '@/lib/db'
 import { notifyStudents } from '@/lib/notify'
 /* (S-4a — توحيد الصفوف) المرجع الموحد: قراءة = gradeWhere، كتابة = storeGrade */
 import { gradeWhere, storeGrade } from '@/lib/grade-names'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 // GET /api/announcements - جلب كل الإعلانات
 export async function GET(request: NextRequest) {
@@ -49,6 +50,11 @@ export async function GET(request: NextRequest) {
 // POST /api/announcements - إنشاء الإعلان
 export async function POST(request: NextRequest) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     const body = await request.json()
     const { title, content, grade } = body
 

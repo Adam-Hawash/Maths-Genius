@@ -13,6 +13,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { ensureResultColumns, gradesLookPending, cleanupOrphanResults, questionsHaveWriting } from '@/lib/regrade-core'
 import { finishPendingForExamResult, finishPendingForHomeworkResult } from '@/lib/finish-pending'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -68,6 +69,11 @@ async function runSweep(limit: number) {
 
 export async function POST(request: NextRequest) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var limit = 5
     try {
       var body = await request.json()
@@ -83,6 +89,11 @@ export async function POST(request: NextRequest) {
 
 export async function GET() {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate2 = await verifyAdminRequest()
+    if (!admGate2) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var result = await runSweep(3)
     return NextResponse.json(result)
   } catch (error) {

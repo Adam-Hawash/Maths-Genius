@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 /* (S-4a — توحيد الصفوف) المرجع الموحد: كتابة = storeGrade */
 import { storeGrade } from '@/lib/grade-names'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 // GET /api/discussions/[id] - جلب مناقشة بالمعرف
 export async function GET(
@@ -30,6 +31,11 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    /* (وN8-مج) تعديل رسايل المجتمع — تحكم المستر (و62) — للأدمن المسجل فقط */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     const { id } = await params
     const body = await request.json()
     const { studentName, grade, content } = body
@@ -61,6 +67,11 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    /* (وN8-مج) مسح رسايل المجتمع — تحكم المستر (و62) — للأدمن المسجل فقط */
+    var admGate2 = await verifyAdminRequest()
+    if (!admGate2) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     const { id } = await params
 
     const existing = await db.discussion.findUnique({ where: { id } })

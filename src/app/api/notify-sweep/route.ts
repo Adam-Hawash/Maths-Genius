@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { sweepAssignmentNotifications } from '@/lib/assignment-notify'
 import { db } from '@/lib/db'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 /* (2026-و97) تشخيص سلسلة الإشعارات — بيكشف بالظبط وين اللي بيتقطع:
    الجداول موجودة؟ شكلها صح؟ فيه أولياء أمور؟ فيه اشتراكات push؟
@@ -77,6 +78,11 @@ async function diag(): Promise<NextResponse> {
 
 export async function GET(request: NextRequest) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ ok: false, error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var url = new URL(request.url)
     if (url.searchParams.get('diag') === '1') return diag()
     var force = url.searchParams.get('force') === '1'

@@ -5,6 +5,7 @@ import { db } from '@/lib/db'
 import { notifyStudents } from '@/lib/notify'
 /* (S-4a — توحيد الصفوف) المرجع الموحد: قراءة = gradeWhere، كتابة = storeGrade */
 import { gradeWhere, storeGrade } from '@/lib/grade-names'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export async function GET(request: NextRequest) {
   try {
@@ -54,6 +55,15 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const { studentId, studentName, grade, content, isAdminReply } = body
 
+    /* (وN8-مج) رد المستر في المجتمع (isAdminReply) بيبعت إشعار لكل طلبة الصف —
+       ده فعل أدمن مضمون بجلسة الأدمن. رسالة الطالب العادية بتفضل مفتوحة */
+    if (isAdminReply) {
+      var admGateReply = await verifyAdminRequest()
+      if (!admGateReply) {
+        return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+      }
+    }
+
     if (!grade || !content) {
       return NextResponse.json({ error: 'grade and content are required' }, { status: 400 })
     }
@@ -94,6 +104,11 @@ export async function POST(request: NextRequest) {
    الناس وامسحها من صفحة الادمن» */
 export async function PATCH(request: NextRequest) {
   try {
+    /* (وN8-مج) تعديل رسايل المجتمع — تحكم المستر (و62) — للأدمن المسجل فقط */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     const body = await request.json()
     const { id, content } = body
     if (!id || !content || !String(content).trim()) {
@@ -114,6 +129,11 @@ export async function PATCH(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
+    /* (وN8-مج) مسح رسايل المجتمع — تحكم المستر (و62) — للأدمن المسجل فقط */
+    var admGate2 = await verifyAdminRequest()
+    if (!admGate2) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
     if (!id) return NextResponse.json({ error: 'id is required' }, { status: 400 })

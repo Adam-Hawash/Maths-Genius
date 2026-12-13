@@ -133,6 +133,13 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const { title, content, grade, filePath, fileType, answerKeyPath, answerKeyType, thumbnail, questions, scheduledAt, targetStudentIds, targetGroupIds } = body
 
+    /* (وN8-مج) إضافة واجب للأدمن المسجل فقط — كان مفتوح لأي حد على
+       الإنترنت يضيف واجبات ويعبّي أسئلة واجابات من أدوات المطوّر */
+    var hwAdmin = await isAdmin(body.adminId)
+    if (!hwAdmin) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
+
     if (!title || !grade) {
       return NextResponse.json({ error: 'Title and grade are required' }, { status: 400 })
     }

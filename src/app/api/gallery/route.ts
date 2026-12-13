@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 /* (و45) استخراج معرف اليوتيوب من أي صيغة (watch/youtu.be/shorts/live/embed)
    — بنجيب صورة الفيديو نفسه كصورة مصغرة افتراضية بطلب المستر */
@@ -21,6 +22,11 @@ export async function GET() {
 
 export async function POST(request) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var body = await request.json()
     var title = body.title || ''
     var type = body.type || 'image'

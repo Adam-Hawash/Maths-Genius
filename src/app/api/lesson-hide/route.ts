@@ -11,6 +11,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export const runtime = 'nodejs'
 export const maxDuration = 30
@@ -59,6 +60,12 @@ export async function GET(request: NextRequest) {
     }
 
     if (groupKey) {
+      /* (وN8-مج) قراية الطلبة المخفيين من درس (للوحة) — للأدمن فقط،
+         فرع ?studentId= بيفضل مفتوح لأنه بتاع واجهة الطالب نفسه */
+      var admGateG = await verifyAdminRequest()
+      if (!admGateG) {
+        return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+      }
       var rows = await db.$queryRawUnsafe(
         'SELECT * FROM LessonHide WHERE groupKey = ? ORDER BY createdAt DESC',
         groupKey
@@ -82,6 +89,11 @@ export async function GET(request: NextRequest) {
 // Body: { groupKey, grade, studentIds: [] } — قايمة فاضية معناها فك إخفاء الدرس
 export async function POST(request: NextRequest) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     await ensureTable()
     var body = await request.json()
     var groupKey = body.groupKey

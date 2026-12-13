@@ -16,12 +16,18 @@ import { repairModelJson, repairCorruptMath } from '@/lib/math-text'
 import { callGemini as callGeminiCentral, hasGeminiKey } from '@/lib/gemini'
 /* (و51) parser مقاوم لأي JSON مكسور */
 import { parseAIJsonRobust } from '@/lib/ai-json'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export const runtime = 'nodejs'
 export const maxDuration = 120
 
 export async function POST(request) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var formData = await request.formData()
     var file = formData.get('file')
     var fileUrl = formData.get('fileUrl') || ''

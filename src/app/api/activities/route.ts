@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { pruneStudentActivity, ACTIVITY_KEEP } from '@/lib/auto-clean'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export async function GET(request: NextRequest) {
   try {
@@ -9,6 +10,15 @@ export async function GET(request: NextRequest) {
     const action = searchParams.get('action')
     /* (2026-و86) طلب المستر: «أول 20 متابعة بس... ما تزودش أكتر من كده» — سقف نهائي 20 */
     const pageSize = Math.min(parseInt(searchParams.get('pageSize') || '20') || 20, ACTIVITY_KEEP)
+
+    /* (وN8-مج) قايمة نشاطات كل الطلبة (بأساميهم وأرقامهم) للأدمن المسجل فقط —
+       فرع ?studentId= بيفضل مفتوح لأنه نشاط الطالب نفسه */
+    if (!studentId) {
+      var admGate = await verifyAdminRequest()
+      if (!admGate) {
+        return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+      }
+    }
 
     const where: Record<string, unknown> = {}
     if (studentId) where.studentId = studentId

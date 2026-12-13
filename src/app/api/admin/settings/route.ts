@@ -1,12 +1,20 @@
 // @ts-nocheck
 import { NextResponse } from 'next/server'
 import { db, safeWrite } from '@/lib/db'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 var DEFAULT_EMAIL = '***REMOVED***'
 var DEFAULT_PASSWORD = ''***REMOVED***''
 var DEFAULT_NAME = 'Mr.Wael Khodair'
 
 export async function GET() {
+  /* (وN8-مج) كان الراوت ده بيرجّع هوية الأدمن (id) لأي حد في العالم من غير
+     تسجيل دخول — والـ id ده كان مفتاح تجاوز صلاحيات الأدمن في كل الراووتات
+     اللي بتثق في رقم جاي من المتصفح. دلوقتي: للأدمن المسجل فقط */
+  var adminId = await verifyAdminRequest()
+  if (!adminId) {
+    return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+  }
   try {
     var admin = await db.admin.findFirst()
     if (!admin) {
@@ -23,6 +31,11 @@ export async function GET() {
 }
 
 export async function PUT(request) {
+  /* (وN8-مج) تغيير بيانات الأدمن للأدمن المسجل فقط */
+  var sessAdmin = await verifyAdminRequest()
+  if (!sessAdmin) {
+    return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+  }
   try {
     var body = await request.json()
     var oldPassword = body.oldPassword

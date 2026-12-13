@@ -10,6 +10,7 @@ import { NextResponse } from 'next/server'
 import { db, safeWrite } from '@/lib/db'
 import { notifyStudent } from '@/lib/notify'
 import { ensureDeviceMessageTables, insertDeviceMessage } from '@/lib/device-messages'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export var maxDuration = 10
 
@@ -19,6 +20,11 @@ function cleanText(v: any, max: number): string {
 
 export async function PATCH(request: Request, ctx: any) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var id = ''
     try {
       var p = ctx && ctx.params && typeof ctx.params.then === 'function' ? await ctx.params : ctx.params
@@ -99,6 +105,11 @@ export async function PATCH(request: Request, ctx: any) {
 /* (2026-و59) DELETE — مسح شكوى (نفس نمط مسح الامتحانات/المناقشات) */
 export async function DELETE(_request: Request, ctx: any) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate2 = await verifyAdminRequest()
+    if (!admGate2) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var p = ctx && ctx.params && typeof ctx.params.then === 'function' ? await ctx.params : ctx.params
     var id = String((p && p.id) || '')
     if (!id) return NextResponse.json({ error: 'مفيش رقم شكوى' }, { status: 400 })

@@ -230,6 +230,26 @@ function ImageModal({ imageSrc, onClose }: { imageSrc: string | null; onClose: (
 
 export function AdminDashboard() {
   const { adminTab, setAdminTab, logout, currentAdmin, setCurrentAdmin } = useAppStore()
+
+  /* ============================================================
+     (وN8-مج) بوابة الجلسة الموقعة: أول ما اللوحة تفتح بنسأل السيرفر
+     «فيه جلسة أدمن موقعة في كوكي HttpOnly؟» — لو لأ، بتنضف الجلسة
+     القديمة من المتصفح والصفحة الرئيسية بتفتح بدل لوحة كل الـ APIs
+     فيها 401 (الجلسات القديمة قبل تحديث الأمان ملهاش تذكرة موقعة)
+     ============================================================ */
+  const whoamiRanRef = useRef(false)
+  useEffect(() => {
+    if (whoamiRanRef.current) return
+    whoamiRanRef.current = true
+    fetch('/api/admin/whoami', { cache: 'no-store' })
+      .then(function (r) {
+        if (!r.ok) {
+          try { localStorage.removeItem('mg_admin') } catch (e) {}
+          window.location.href = '/'
+        }
+      })
+      .catch(function () { /* السيرفر مش متاح — منشغلش اللوحة بلا داعي */ })
+  }, [])
   /* (و64) الترجمة الحقيقية — عربي/إنجليزي */
   const T = useT()
   const [stats, setStats] = useState<Stats | null>(null)

@@ -8,6 +8,7 @@ import { repairModelJson, repairCorruptMath } from '@/lib/math-text'
 import { callGemini as callGeminiCentral, hasGeminiKey } from '@/lib/gemini'
 /* (و51) parser مقاوم لأي JSON مكسور */
 import { parseAIJsonRobust } from '@/lib/ai-json'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -43,6 +44,11 @@ function buildPrompt(numQuestions, grade, type) {
 
 export async function POST(request) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     var body = await request.json()
     var youtubeUrl = body.youtubeUrl || ''
     var numQuestions = parseInt(body.numQuestions) || 10

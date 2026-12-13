@@ -6,6 +6,7 @@ import { gradesLookPending, questionsHaveWriting } from '@/lib/regrade-core'
 import { finishPendingForExamResult } from '@/lib/finish-pending'
 import { resolveQuestionsForStudent, splitForDisplay } from '@/lib/exam-models'
 import { gradeFallbackDecisive, quickSmartMatch } from '@/lib/smart-grader'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 // GET /api/exam-results?studentId=xxx&examId=yyy - Student pre-submit check (raw SQL)
 // GET /api/exam-results?studentId=xxx - Student: all exam results
@@ -150,6 +151,13 @@ export async function GET(request: NextRequest) {
   // Admin mode: results for a specific exam with full per-student answer review
   if (!examId) {
     return NextResponse.json({ error: 'examId required' }, { status: 400 })
+  }
+
+  /* (وN8-مج) وضع الأدمن (كل نتايج امتحان بإجابات الطلبة وتحليلاتها) — للأدمن
+     المسجل فقط. فروع الطالب (studentId=...) فوق بتفضل مفتوحة زي ما هي */
+  var admGate = await verifyAdminRequest()
+  if (!admGate) {
+    return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
   }
 
   try {

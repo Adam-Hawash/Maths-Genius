@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 export const runtime = 'nodejs'
 export const maxDuration = 30
@@ -44,6 +45,12 @@ export async function GET(request: NextRequest) {
     var studentId = searchParams.get('studentId')
 
     if (videoId) {
+      /* (وN8-مج) قراية جدولة فيديو بالكامل (بأسامي/أرقام الطلبة) للأدمن فقط —
+         فرع ?studentId= بيفضل مفتوح لأنه بتاع واجهة الطالب نفسه */
+      var admGateV = await verifyAdminRequest()
+      if (!admGateV) {
+        return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+      }
       var rows = await db.$queryRawUnsafe(
         'SELECT * FROM VideoSchedule WHERE videoId = ? ORDER BY createdAt DESC',
         videoId
@@ -88,6 +95,11 @@ export async function GET(request: NextRequest) {
 // Body: { videoId, studentIds: [], unlockAt, hiddenStudentIds: [] }
 export async function POST(request: NextRequest) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate = await verifyAdminRequest()
+    if (!admGate) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     await ensureTable()
     var body = await request.json()
     var videoId = body.videoId
@@ -123,6 +135,11 @@ export async function POST(request: NextRequest) {
 // DELETE /api/video-schedule?id=xxx
 export async function DELETE(request: NextRequest) {
   try {
+    /* (وN8-مج) للأدمن المسجل فقط — كان الراوت ده مفتوح لأي حد */
+    var admGate2 = await verifyAdminRequest()
+    if (!admGate2) {
+      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+    }
     await ensureTable()
     var searchParams = new URL(request.url).searchParams
     var id = searchParams.get('id')

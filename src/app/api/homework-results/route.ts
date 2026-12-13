@@ -6,6 +6,7 @@ import { db, withRetry } from '@/lib/db'
 import { gradesLookPending, questionsHaveWriting } from '@/lib/regrade-core'
 import { finishPendingForHomeworkResult, verdictNeedsWork } from '@/lib/finish-pending'
 import { normalizeCorrectKey } from '@/lib/correct-key'
+import { verifyAdminRequest } from '@/lib/admin-session'
 
 /* (2026-و22) قراءة إجابة الطالب **بالفهرس الأصلي** — نفس helper التسليم */
 function lookupByOrigIdx(ans: any, idx: number): any {
@@ -51,6 +52,14 @@ export async function GET(request: NextRequest) {
 
     // Admin mode: results for a specific homework with full per-student answer review
     if (homeworkId) {
+      /* (وN8-مج) وضع الأدمن (كل تسليمات الواجب بورق كل طالب) — للأدمن المسجل
+         فقط. فحص الطالب لنفسه (studentId + homeworkId مع بعض) بيفضل مفتوح */
+      if (!studentId) {
+        var admGateHw = await verifyAdminRequest()
+        if (!admGateHw) {
+          return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+        }
+      }
       // Ensure HomeworkResult table has answers + writingResults columns
       try {
         await db.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS HomeworkResult (id TEXT PRIMARY KEY, homeworkId TEXT NOT NULL, studentId TEXT NOT NULL, score REAL DEFAULT 0, maxScore REAL DEFAULT 100, answers TEXT DEFAULT "", submittedAt DATETIME DEFAULT CURRENT_TIMESTAMP)')
