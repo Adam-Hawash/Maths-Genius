@@ -1,445 +1,290 @@
-// ============================================================
-// /api/player/[ticket] — مشغّل الفيديو المحمي (صفحة كاملة)
-// ============================================================
-// التذكرة: واحدة الاستخدام + صلاحية دقيقتين — من غيرها مفيش تشغيل.
-// الصفحة دي هي الوحيدة اللي بتشوف معرف اليوتيوب/الملف — وعلى السيرفر:
-//  1) معرف اليوتيوب مبيدخلش الصفحة كنص صريح — بيتشفّر (XOR + Base64)
-//     وبيتفك في الذاكرة لحظة التشغيل بس، فمفيش ID في مصدر الصفحة
-//     ولا في الـ DOM ولا في أي console.log.
-//  2) الملفات المرفوعة بتتخدم بتوكن موقّع قصير العمر مرتبط بالطالب.
-//  3) الووترمارك (MG-2): كل حاجة بقيت متحكم فيها من لوحة الأدمن —
-//     كروت QR الطالب (فوق شمال / تحت يمين افتراضيًا) + عناصر اسم ورقم
-//     (فوق/تحت في النص افتراضيًا) + لوجو المنصة في النص — كل عنصر ليه
-//     مكان x%/y% (مركزه) + حجم (صغير/متوسط/كبير) + شفافية — بتتسحب
-//     في معاينة 16:9 من لوحة الأدمن وبتتحفظ في SiteConfig 'player_config'
-//     وبتتقري هنا عند كل رندر. لو مفيش كونفج → سلوك MG-1 بالظبط.
-//  4) حماية فحص: كليك يمين مقفول + F12/Ctrl+U/Ctrl+S + Ctrl+Shift+I/J/C/K
-//     + **كل زرار F1 لـ F12 وفيهم F10 صراحةً (event.key === 'F10' — طلب
-//     المستر الحرفي 2026-م: "explicitly intercept and prevent the F10 key")**
-//     بتنبيه لطيف + لو أدوات المطور اتفتحت الفيديو بيوقف مؤقتًا.
-//  5) التقدم بيتقال للأب بـ postMessage كل 5 ثواني (مفيش أي لينك).
-//  6) حماية الفيديو من يوتيوب (أحدث قرار 2026-ط2 — «اعمل blur على كل حاجة،
-//     وغطّي اسم القناة اللي فوق بالكامل — علامة سودة أو كلمة Math Genius»):
-//     **شريط علوي داكن + بلور بعرض الشاشة كلها مكتوب عليه Math Genius**
-//     دايمًا شغال بيغطي العنوان + اسم القناة + أزرار الشير تغطية 100%.
-//  7) الواجهة (القرار النهائي 2026-ؤ — طلب المستر الحرفي: «مش لاقي زرار
-//     الإعدادات.. خبي علامة اليوتيوب.. علامة الـ share والـ time دي لغيها»):
-//     **كنترولز يوتيوب مقفولة خالص (controls=0)** — يعني لوجو يوتيوب وزرار
-//     share وزرار الوقت وقايمة ⚙ كلهم **ماتشالوا مش متغطيين بس** (الغطاء
-//     كان بيفشل لأن الواجهة RTL واللوجو بيبقى تحت الشمال مش تحت يمين).
-//     مكانهم **شريط تحكم من عندنا** — تمليينه (2026-و2) بطلب المستر الحرفي:
-//     «شريط اللي بجر منه وعلامة التكبير والتصغير وعلامة الجودة بس»:
-//     شريط تقدم بالسحب + زرار ملء شاشة **كبير** + ⚙ جودة — **بس كده**
-//     (التشغيل/الإيقاف بدوسة على الفيديو نفسه، ومفيش كتم ولا وقت ولا براند).
-//     **غطاء capLid السفلي اتشال نهائيًا (2026-و2)** — «من غير ما الفيديو
-//     يتقص عشان تقصص لي تحت برضه» — الفيديو دلوقتي كامل 100% لآخر بكسل.
-//  7-ب) الجودة بعد قفل الكنترولز (تحديث 2026-و5 — طلب المستر الحرفي:
-//     «خلي الجودة مقبولة لـ 480 تكون هي دي الجودة وأنا أقدر أغيرها
-//     والتغيير يكون بيحصل بجد»): **أرضية جودة 480p** —
-//     setPlaybackQualityRange('large','highres') عند كل تشغيل وتغير جودة
-//     ودوريًا + حارس يعيد تحميل التيار بـ large لو واقف تحت 480 (3 محاولات
-//     كحد أقصى) — لو النت يسمح بأعلى بياخد أعلى، والمحصلة مش هتثبت على 360.
-//     **اختيار الطالب من ⚙ بقى بيتأكد بجد (ytVerifyQuality)**: متحقق دوري
-//     لو يوتيوب ماثبتش المستوى المطلوب → إعادة طلب (2 مرة كحد أقصى)
-//     وبعدها رسالة صادقة بالمستوى اللي يوتيوب ثبتته فعلًا. ويوتيوب لسه
-//     بيقدر يتجاهل (مفيش ضمان رسمي من 2023) — **الجودة المضمونة 100% =
-//     ملف فيديو مباشر (مش يوتيوب)** — أي لينك مباشر بيتشغل بمشغلنا
-//     النظيف والجودة = جودة الملف نفسه.
-//  7-ج) الجودة — تحديث 2026-د (طلب المستر الحرفي: "ثبتها لي حتى 720 يعني —
-//     الفيديوهات بتبقى 720 وفيديوهات بتبقى 360 مع إنها نفس اليوم أنا مش فاهم"
-//     + "ال360 وحشة جدا"):
-//     **الجودة مثبتة على 720p** — أرضية hd720: setPlaybackQualityRange
-//     ('hd720','highres') عند كل تشغيل وتغير جودة ودوريًا، والحارس بيعيد
-//     التيار لو نزل تحت 720 (فيهم 480). **قايمة ⚙ من غير تلقائي ومن غير
-//     أي مستوى تحت 720** (360/240/144 اتنشالوا خالص) — فمفيش طريق للجودة
-//     الواطية خالص، والفيديو مش بينزل تحت 720 على أي جهاز.
-//     **ميزة «إضافة فيديو من كود HTML» اتلغت نهائيًا (2026-و4)** بطلب
-//     المستر نفسه: «لما باجي أضيف كود الـ HTML بلاقي جايبلي حاجات
-//     الـ YouTube، لا.. فأنا عاوزك تلغي» — راجعت الكود كله (القايمة في
-//     لوحة الأدمن + مسار embed في المشغل + عمود nativeEmbed).
-//  8) الكابشن/الترجمة (القرار النهائي — طلب المستر الحرفي: «تشيل زرار
-//     الكابشن وتشيل الكابشن أصلاً — اعمل للكابشن بلوك.. مش عايز أي كتابة
-//     تظهر تحت الفيديو»): مفيش زرار CC في أي مشغل خالص + cc_load_policy=0
-//     + hl=ar + cc_lang_pref=ar + إبادة موديول الترجمة دوريًا (بتقتل ترجمة
-//     ASR التلقائية كمان) + **أوامر postMessage للوضع البديل المباشر كل
-//     3 ثواني** (enablejsapi — الكابشن ممنوع في الوضعين).
-//     **درع الكابشن البلور (capShield) اتشال** (2026-ط2 — «شكله مش لطيف»)
-//     **وغطاء capLid الأسود اتشال نهائيًا برضه (2026-و2 — قرار المستر:
-//     «من غير ما الفيديو يتقص عشان تقصص لي تحت برضه»)** — المنع رجع تقني
-//     بالكامل من غير أي تغطية مرئية: cc_load_policy=0 + disablekb (زرار C)
-//     + إبادة الموديول دوريًا + postMessage — الشريط السفلي بتاعنا (60px)
-//     هو التغطية الوحيدة الباقية، والفيديو كامل من فوق لتحت.
-//     زرار C اتشال من الكيبورد (كان بيفتح الترجمة — الترجمة ممنوعة نهائيًا).
-//  9) التشغيل المضمون: مراقب متدرج (playVideo → loadVideoById → صامت)
-//     + تحميل API يوتيوب بإعادة محاولة + تسجيل طلب التشغيل قبل جهوزية الـ API
-//     + تكملة مشاهدة آمنة (من غير حلقة النهاية).
-// ============================================================
-import { NextRequest, NextResponse } from 'next/server'
-import crypto from 'crypto'
-import QRCode from 'qrcode'
-import { db } from '@/lib/db'
-import { getYouTubeId, mediaIdFromPath, signVideoToken, ensurePlayTicketTable } from '@/lib/video-guard-server'
-import { sanitizePlayerConfig } from '@/lib/player-config'
-
-/* ===== (و35) أي لينك فيديو بيتشغل — مش شرط يوتيوب أو امتداد مباشر =====
-   طلب المستر: «لو رفعت أي لينك فيديو مش شرط من يوتيوب من أي موقع تاني
-   لازم يتعرض» — الدوال دي بتحول روابط الاستضافة المشهورة للينك مباشر
-   قابل للتشغيل، وأي لينك تاني بيتقابل زي ما هو للمشغل العادي (HTML5). */
-export function convertUniversalVideoUrl(raw: string): string {
-  const u = String(raw || '').trim()
-  if (!u) return ''
-  // Google Drive: /file/d/<ID>/view أو open?id=<ID> أو uc?id=<ID> → تحميل مباشر
-  const dm = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:[^#]*&)?id=)([A-Za-z0-9_-]{10,})/)
-  if (dm) return 'https://drive.google.com/uc?export=download&id=' + dm[1]
-  // Dropbox: raw=1 بيشغّل مباشر بدل صفحة التحميل
+import { NextResponse } from "next/server";
+import crypto from "crypto";
+import QRCode from "qrcode";
+import { db } from "@/lib/db";
+import { getYouTubeId, mediaIdFromPath, signVideoToken, ensurePlayTicketTable } from "@/lib/video-guard-server";
+import { sanitizePlayerConfig } from "@/lib/player-config";
+export function convertUniversalVideoUrl(raw) {
+  const u = String(raw || "").trim();
+  if (!u) return "";
+  const dm = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:[^#]*&)?id=)([A-Za-z0-9_-]{10,})/);
+  if (dm) return "https://drive.google.com/uc?export=download&id=" + dm[1];
   if (/dropbox\.com\//i.test(u)) {
-    if (/([?&])dl=0/i.test(u)) return u.replace(/([?&])dl=0/gi, '$1raw=1')
-    if (u.indexOf('raw=') === -1) return u + (u.indexOf('?') === -1 ? '?' : '&') + 'raw=1'
-    return u
+    if (/([?&])dl=0/i.test(u)) return u.replace(/([?&])dl=0/gi, "$1raw=1");
+    if (u.indexOf("raw=") === -1) return u + (u.indexOf("?") === -1 ? "?" : "&") + "raw=1";
+    return u;
   }
-  return u
+  return u;
 }
-/* Cloudinary؟ بنعلم المشغل عشان يبني قايمة جودات حقيقية (c_scale,h_X,q_auto) */
-export function isCloudinaryVideoUrl(u: string): boolean {
-  return /^https:\/\/res\.cloudinary\.com\/[^\/]+\/video\/upload\//.test(String(u || '').trim())
+export function isCloudinaryVideoUrl(u) {
+  return /^https:\/\/res\.cloudinary\.com\/[^\/]+\/video\/upload\//.test(String(u || "").trim());
 }
-
-/* ============================================================
-   (2026-ص3 + ز19) جودات archive.org الحقيقية — طلب المستر:
-   «أنا رفعت لينك من archive.org فالمفروض يظهر بجودته الطبيعية
-   وأقدر أتحكم في الجودة براحتي»
-   archive.org بيحفظ لنفس الفيديو كذا نسخة: الأصلي HD + مشتقات مضغوطة
-   (512kb.mp4 اللي غالبًا المستر بياخد لينكها من صفحة العنصر = 360p).
-   بنقرأ metadata العنصر منهم بنبني قايمة جودات حقيقية، والافتراضي =
-   **أعلى جودة متاحة** (الجودة الطبيعية للفيديو) + المستر يبدّل براحته.
-   (ز19) الإصلاح الجذري لـ «المشغل متعدلش — لسه 360p»:
-   1) استدعاء السيرفر كان بيفشل على Vercel (تايم آوت 3.5 ثانية/حجب شبكة)
-      وساعتها مكانش فيه أي بديل → الفيديو بيفتح 360p من غير قايمة.
-      دلوقتي: تايم آوت أطمن + **المتصفح نفسه بيجيب الميتاداتا كبديل**
-      (archClientFallback جوه الصفحة — جهاز الطالب مش محجوب منه archive.org).
-   2) ترتيب النسخ كان بالارتفاع المكتوب بس — الأصل اللي ارتفاعه مش مكتوب
-      في الميتاداتا كان بيترتب تحت نسخة 360p! الأصل ( playable في المتصفحات)
-      بيتصدر دايمًا لأن archive.org ما بيصغّرش أبدًا.
-   3) العناصر اللي فيها أكتر من فيديو: الافتراضي بقى أعلى نسخة من
-      **نفس الدرس** (نفس الاسم الأساسي) مش أي فيديو في العنصر.
-   أي فشل (مفيش نت / لينك مش archive / عنصر من غير نسخ) = السلوك القديم
-   بالظبط — بيتشغل باللينك اللي اتقاله. */
-export function archiveOrgItemId(u: string): string {
-  const s = String(u || '')
-  // الصيغ المدعومة: archive.org/{download|details|embed|metadata}/{id}/{file}
-  // + لينكات النود المباشرة: {iaXXXX.}archive.org/{NN}/items/{id}/{file}
-  const m = s.match(/archive\.org\/(?:download|details|embed|metadata)\/([^\/\?#]+)/i)
-    || s.match(/archive\.org\/(?:\d+\/)?items\/([^\/\?#]+)/i)
-  return m ? decodeURIComponent(m[1]) : ''
+export function archiveOrgItemId(u) {
+  const s = String(u || "");
+  const m = s.match(/archive\.org\/(?:download|details|embed|metadata)\/([^\/\?#]+)/i) || s.match(/archive\.org\/(?:\d+\/)?items\/([^\/\?#]+)/i);
+  return m ? decodeURIComponent(m[1]) : "";
 }
-
-/* (ز19) الاسم الأساسي لملف archive.org — بنشيل الامتداد ولاحقات المشتقات
-   (_512kb/_h.264 إلخ) عشان نعرف النسخ اللي كلها بتاعة نفس الدرس */
-export function archiveOrgFileBase(nameOrUrl: string): string {
-  let s = String(nameOrUrl || '').split('?')[0].split('#')[0]
-  const parts = s.split('/')
-  s = parts[parts.length - 1] || ''
-  s = s.replace(/\.(mp4|m4v|mkv|webm|mov|ogv)$/i, '')
-  return s.replace(/_(512kb|h\.264|hd|hq|ia|mp4|smart|thumb)$/i, '').toLowerCase()
+export function archiveOrgFileBase(nameOrUrl) {
+  let s = String(nameOrUrl || "").split("?")[0].split("#")[0];
+  const parts = s.split("/");
+  s = parts[parts.length - 1] || "";
+  s = s.replace(/\.(mp4|m4v|mkv|webm|mov|ogv)$/i, "");
+  return s.replace(/_(512kb|h\.264|hd|hq|ia|mp4|smart|thumb)$/i, "").toLowerCase();
 }
-
-/* (ز19) بناء القايمة من metadata العنصر — فنكشن نقية عشان تتاختبر حقيقي */
-export function archiveOrgBuild(id: string, j: any, curUrl: string): { levels: { h: number; url: string }[]; defaultUrl: string } | null {
+export function archiveOrgBuild(id, j, curUrl) {
   try {
-    const files: any[] = (j && j.files) || []
-    const vids: { h: number; name: string; size: number; src: string }[] = []
+    const files = j && j.files || [];
+    const vids = [];
     for (let i = 0; i < files.length; i++) {
-      const f = files[i] || {}
-      const nm = String(f.name || '')
-      if (!/\.(mp4|m4v|mkv|webm|mov|ogv)$/i.test(nm)) continue
-      // ملفات معاينات/تشيكسوم — مش تشغيل
-      if (/(_thumbs|\.ia\.|_source\.)/i.test(nm)) continue
-      // (ز19) الأصل اللي المتصفحات مش بتشغله (avi/mpg/mpeg) ما نفيدش كخيار
-      if (f.source === 'original' && /\.(avi|mpg|mpeg)$/i.test(nm)) continue
+      const f = files[i] || {};
+      const nm = String(f.name || "");
+      if (!/\.(mp4|m4v|mkv|webm|mov|ogv)$/i.test(nm)) continue;
+      if (/(_thumbs|\.ia\.|_source\.)/i.test(nm)) continue;
+      if (f.source === "original" && /\.(avi|mpg|mpeg)$/i.test(nm)) continue;
       vids.push({
-        h: parseInt(String(f.height || ''), 10) || 0,
+        h: parseInt(String(f.height || ""), 10) || 0,
         name: nm,
-        size: parseInt(String(f.size || ''), 10) || 0,
-        src: String(f.source || ''),
-      })
+        size: parseInt(String(f.size || ""), 10) || 0,
+        src: String(f.source || "")
+      });
     }
-    if (!vids.length) return null
-    // (ز19) الأصل أولًا — archive.org ما بيصغّرش: الأصل (اللي المتصفح يشغله)
-    // دايمًا ≥ أي مشتق، حتى لو ارتفاعه مش مكتوب في الميتاداتا
-    const origTop = (v: { h: number; name: string; src: string }) =>
-      v.src === 'original' && /\.(mp4|m4v|mkv|webm|mov|ogv)$/i.test(v.name) ? 1 : 0
+    if (!vids.length) return null;
+    const origTop = (v) => v.src === "original" && /\.(mp4|m4v|mkv|webm|mov|ogv)$/i.test(v.name) ? 1 : 0;
     vids.sort((a, b) => {
-      const ao = origTop(a), bo = origTop(b)
-      if (ao !== bo) return bo - ao
-      if (a.h !== b.h) return b.h - a.h
-      return b.size - a.size
-    })
-    const out: { h: number; url: string }[] = []
-    const seen: Record<string, boolean> = {}
+      const ao = origTop(a), bo = origTop(b);
+      if (ao !== bo) return bo - ao;
+      if (a.h !== b.h) return b.h - a.h;
+      return b.size - a.size;
+    });
+    const out = [];
+    const seen = {};
     for (let i = 0; i < vids.length; i++) {
-      // نفس الارتفاع = نفس الجودة — ناخد أكبر ملف؛ الأصول بتتحفظ كلها بالاسم
-      const key = vids[i].src === 'original' ? 'orig:' + vids[i].name : String(vids[i].h)
-      if (seen[key]) continue
-      seen[key] = true
-      const filePart = vids[i].name.split('/').map(encodeURIComponent).join('/')
-      out.push({ h: vids[i].h, url: 'https://archive.org/download/' + encodeURIComponent(id) + '/' + filePart })
+      const key = vids[i].src === "original" ? "orig:" + vids[i].name : String(vids[i].h);
+      if (seen[key]) continue;
+      seen[key] = true;
+      const filePart = vids[i].name.split("/").map(encodeURIComponent).join("/");
+      out.push({ h: vids[i].h, url: "https://archive.org/download/" + encodeURIComponent(id) + "/" + filePart });
     }
-    if (out.length < 2) return null // نسخة واحدة = مفيش قايمة، السلوك القديم
-    // (ز19) الافتراضي = أعلى نسخة من **نفس الدرس** — العناصر اللي فيها أكتر
-    // من فيديو ما يفتحش المستر فيديو تاني بالغلط
-    const curBase = archiveOrgFileBase(curUrl)
-    let def = out[0]
+    if (out.length < 2) return null;
+    const curBase = archiveOrgFileBase(curUrl);
+    let def = out[0];
     if (curBase) {
       for (let i = 0; i < out.length; i++) {
-        if (archiveOrgFileBase(out[i].url) === curBase) { def = out[i]; break } // out مترتبة
+        if (archiveOrgFileBase(out[i].url) === curBase) {
+          def = out[i];
+          break;
+        }
       }
     }
-    return { levels: out, defaultUrl: def.url }
+    return { levels: out, defaultUrl: def.url };
   } catch (e) {
-    return null
+    return null;
   }
 }
-
-async function archiveOrgLevels(url: string): Promise<{ levels: { h: number; url: string }[]; defaultUrl: string } | null> {
+async function archiveOrgLevels(url) {
   try {
-    const id = archiveOrgItemId(url)
-    if (!id) return null
-    let j: any = null
+    const id = archiveOrgItemId(url);
+    if (!id) return null;
+    let j = null;
     try {
-      const r = await fetch('https://archive.org/metadata/' + encodeURIComponent(id), {
-        signal: AbortSignal.timeout(5000),
-        cache: 'no-store',
-      })
-      if (r.ok) j = await r.json().catch(() => null)
-    } catch (e) { j = null }
-    if (!j) return null
-    return archiveOrgBuild(id, j, url)
-  } catch (e) {
-    return null
-  }
-}
-
-export const dynamic = 'force-dynamic'
-
-function htmlEscape(s: string): string {
-  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
-}
-
-// XOR + Base64 — تشفير خفيف يمنع ظهور الـ ID كنص مقروء في المصدر
-function obfuscate(plain: string): { k: string; b: string } {
-  const key = crypto.randomBytes(12).toString('base64url')
-  const kb = Buffer.from(key)
-  const pb = Buffer.from(plain)
-  const out = Buffer.alloc(pb.length)
-  for (let i = 0; i < pb.length; i++) out[i] = pb[i] ^ kb[i % kb.length]
-  return { k: key, b: out.toString('base64') }
-}
-
-function pageError(msg: string, status: number) {
-  return new NextResponse(
-    '<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<style>body{margin:0;background:#0b0b0f;color:#e5e7eb;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center;padding:24px;box-sizing:border-box}p{font-size:15px;line-height:1.9;max-width:440px}</style></head>' +
-    '<body><p>' + htmlEscape(msg) + '</p></body></html>',
-    { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, private' } }
-  )
-}
-
-/* (المشغل العادي — قرار المستر 2026-و: «خليه مشغل عادي من غير أي يوتيوب»)
-   اللينك المباشر لملف فيديو (MP4/WebM/MOV/OGG) أو بث HLS (M3U8)
-   بيتشغّل في مشغلنا العادي بالكامل — مفيش يوتيوب أصلًا.
-   ملاحظة للمستر: فيديو يوتيوب نفسه مستحيل يتشغل من غير يوتيوب
-   (الملف نفسه على سيرفرات يوتيوب) — اللينكات المباشرة/الملفات
-   المرفوعة هي اللي بتفتح المشغل العادي ده */
-function isDirectMediaUrl(u: string): boolean {
-  if (!u) return false
-  const s = String(u).trim()
-  if (!/^https?:\/\//i.test(s) && !s.startsWith('/')) return false
-  return /\.(mp4|webm|m3u8|mov|ogg|ogv)(\?.*)?$/i.test(s)
-}
-
-export async function GET(request: NextRequest, { params }: { params: Promise<{ ticket: string }> }) {
-  try {
-    const { ticket } = await params
-    const { searchParams } = new URL(request.url)
-    const resume = parseFloat(searchParams.get('resume') || '0') || 0
-
-    if (!ticket) return pageError('تذكرة التشغيل ناقصة — اقفل المشغل وافتح الفيديو من الأول.', 400)
-
-    // self-heal: لو جدول التذاكر ناقص بنعمله الأول عشان الاستعلام ميطقعش
-    await ensurePlayTicketTable()
-    let row: any = null
-    try {
-      row = await db.playTicket.findUnique({ where: { id: ticket } })
+      const r = await fetch("https://archive.org/metadata/" + encodeURIComponent(id), {
+        signal: AbortSignal.timeout(5e3),
+        cache: "no-store"
+      });
+      if (r.ok) j = await r.json().catch(() => null);
     } catch (e) {
-      // محاولة أخيرة بعد التأكد من الجدول (بقوة — لو اتمسح والموقع شغال)
-      await ensurePlayTicketTable(true)
-      try { row = await db.playTicket.findUnique({ where: { id: ticket } }) } catch (e2) { row = null }
+      j = null;
     }
-    if (!row) return pageError('تذكرة التشغيل مش موجودة — اقفل المشغل وافتح الفيديو من الأول وهيفتح عادي.', 403)
-
-    // (MG-2) إعدادات شكل المشغل والووترمارك — بيتقري عند كل رندر عشان أي
-    // تغيير من لوحة الأدمن يبان فورًا. لو مفيش كونفج → null والمشغل يستخدم
-    // احتياطه الداخلي = سلوك MG-1 بالظبط. بيتقري قبل فرع المعرض عشان
-    // أطوال الشريط/الدرع تتطبق على كل المشغلات (معرض + طالب)
-    var pcfgRaw: any = null
+    if (!j) return null;
+    return archiveOrgBuild(id, j, url);
+  } catch (e) {
+    return null;
+  }
+}
+export const dynamic = "force-dynamic";
+function htmlEscape(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function obfuscate(plain) {
+  const key = crypto.randomBytes(12).toString("base64url");
+  const kb = Buffer.from(key);
+  const pb = Buffer.from(plain);
+  const out = Buffer.alloc(pb.length);
+  for (let i = 0; i < pb.length; i++) out[i] = pb[i] ^ kb[i % kb.length];
+  return { k: key, b: out.toString("base64") };
+}
+function pageError(msg, status) {
+  return new NextResponse(
+    '<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:#0b0b0f;color:#e5e7eb;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center;padding:24px;box-sizing:border-box}p{font-size:15px;line-height:1.9;max-width:440px}</style></head><body><p>' + htmlEscape(msg) + "</p></body></html>",
+    { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store, private" } }
+  );
+}
+function isDirectMediaUrl(u) {
+  if (!u) return false;
+  const s = String(u).trim();
+  if (!/^https?:\/\//i.test(s) && !s.startsWith("/")) return false;
+  return /\.(mp4|webm|m3u8|mov|ogg|ogv)(\?.*)?$/i.test(s);
+}
+export async function GET(request, { params }) {
+  try {
+    const { ticket } = await params;
+    const { searchParams } = new URL(request.url);
+    const resume = parseFloat(searchParams.get("resume") || "0") || 0;
+    if (!ticket) return pageError("تذكرة التشغيل ناقصة — اقفل المشغل وافتح الفيديو من الأول.", 400);
+    await ensurePlayTicketTable();
+    let row = null;
     try {
-      const pcRow = await db.siteConfig.findUnique({ where: { key: 'player_config' } })
-      if (pcRow && pcRow.value) pcfgRaw = JSON.parse(pcRow.value)
-    } catch (e) { pcfgRaw = null }
-    var pcfg = pcfgRaw ? sanitizePlayerConfig(pcfgRaw) : null
-
-    // ===== فيديوهات المعرض (gal_...) =====
-    if (row.videoId && row.videoId.indexOf('gal_') === 0) {
-      const galId = row.videoId.slice(4)
-      let g: any = null
-      try { g = await db.galleryImage.findUnique({ where: { id: galId } }) } catch (e) {}
-      if (!g || !(g as any).videoUrl) return pageError('الفيديو غير موجود.', 404)
-      const gYt = getYouTubeId(g.videoUrl || '')
-      // (و35) أي لينك بيتشغل — التحويل الشامل بدل رفض الامتدادات
-      const gUni = gYt ? '' : convertUniversalVideoUrl(String(g.videoUrl || ''))
-      if (!gYt && !gUni) return pageError('الفيديو ده مفيهوش لينك تشغيل — ضيف رابط يوتيوب أو أي لينك فيديو من لوحة التحكم.', 415)
-      var gCfg: Record<string, unknown> = {
-        videoId: 'gal_' + galId,
-        kind: gYt ? 'youtube' : 'file',
+      row = await db.playTicket.findUnique({ where: { id: ticket } });
+    } catch (e) {
+      await ensurePlayTicketTable(true);
+      try {
+        row = await db.playTicket.findUnique({ where: { id: ticket } });
+      } catch (e2) {
+        row = null;
+      }
+    }
+    if (!row) return pageError("تذكرة التشغيل مش موجودة — اقفل المشغل وافتح الفيديو من الأول وهيفتح عادي.", 403);
+    var pcfgRaw = null;
+    try {
+      const pcRow = await db.siteConfig.findUnique({ where: { key: "player_config" } });
+      if (pcRow && pcRow.value) pcfgRaw = JSON.parse(pcRow.value);
+    } catch (e) {
+      pcfgRaw = null;
+    }
+    var pcfg = pcfgRaw ? sanitizePlayerConfig(pcfgRaw) : null;
+    if (row.videoId && row.videoId.indexOf("gal_") === 0) {
+      const galId = row.videoId.slice(4);
+      let g = null;
+      try {
+        g = await db.galleryImage.findUnique({ where: { id: galId } });
+      } catch (e) {
+      }
+      if (!g || !g.videoUrl) return pageError("الفيديو غير موجود.", 404);
+      const gYt = getYouTubeId(g.videoUrl || "");
+      const gUni = gYt ? "" : convertUniversalVideoUrl(String(g.videoUrl || ""));
+      if (!gYt && !gUni) return pageError("الفيديو ده مفيهوش لينك تشغيل — ضيف رابط يوتيوب أو أي لينك فيديو من لوحة التحكم.", 415);
+      var gCfg = {
+        videoId: "gal_" + galId,
+        kind: gYt ? "youtube" : "file",
         resume: 0,
-        wm: { enabled: false, opacity: 0, interval: 14, name: '', phone: '' },
+        wm: { enabled: false, opacity: 0, interval: 14, name: "", phone: "" },
         /* (MG-2) أطوال الشريط/الدرع بتتطبق على مشغل المعرض كمان (من غير
            ووترمارك — فيديوهات المعرض ترويجية من غير اسم طالب) */
-        pcfg: pcfg,
+        pcfg
+      };
+      if (gYt) {
+        const gob = obfuscate(gYt);
+        gCfg.blob = gob.b;
+        gCfg.key = gob.k;
+      } else {
+        gCfg.fileUrl = gUni;
+        if (isCloudinaryVideoUrl(gUni)) gCfg.cloudinary = true;
       }
-      if (gYt) { const gob = obfuscate(gYt); gCfg.blob = gob.b; gCfg.key = gob.k }
-      else {
-        gCfg.fileUrl = gUni
-        if (isCloudinaryVideoUrl(gUni)) gCfg.cloudinary = true
-      }
-      const gJson = JSON.stringify(gCfg).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
-      return new NextResponse(PLAYER_PAGE.replace('__CFG__', gJson).replace('__TITLE__', htmlEscape(g.title || 'فيديو')), {
+      const gJson = JSON.stringify(gCfg).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
+      return new NextResponse(PLAYER_PAGE.replace("__CFG__", gJson).replace("__TITLE__", htmlEscape(g.title || "فيديو")), {
         status: 200,
         headers: {
-          'Content-Type': 'text/html; charset=utf-8',
-          'Cache-Control': 'no-store, private, max-age=0',
-          'X-Frame-Options': 'SAMEORIGIN',
-          'Referrer-Policy': 'no-referrer',
-        },
-      })
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store, private, max-age=0",
+          "X-Frame-Options": "SAMEORIGIN",
+          "Referrer-Policy": "no-referrer"
+        }
+      });
     }
-
-    const video = await db.video.findUnique({ where: { id: row.videoId } })
-    if (!video) return pageError('الفيديو غير موجود.', 404)
-
-    // إعدادات الووترمارك من لوحة الأدمن (SiteConfig)
-    var wmEnabled = '1', wmOpacity = 55, wmInterval = 14
+    const video = await db.video.findUnique({ where: { id: row.videoId } });
+    if (!video) return pageError("الفيديو غير موجود.", 404);
+    var wmEnabled = "1", wmOpacity = 55, wmInterval = 14;
     try {
-      const cfgs = await db.siteConfig.findMany({ where: { key: { in: ['wm_enabled', 'wm_opacity', 'wm_interval'] } } })
+      const cfgs = await db.siteConfig.findMany({ where: { key: { in: ["wm_enabled", "wm_opacity", "wm_interval"] } } });
       for (var i = 0; i < cfgs.length; i++) {
-        if (cfgs[i].key === 'wm_enabled') wmEnabled = cfgs[i].value === '0' ? '0' : '1'
-        if (cfgs[i].key === 'wm_opacity') wmOpacity = Math.max(15, Math.min(95, parseInt(cfgs[i].value || '55') || 55))
-        if (cfgs[i].key === 'wm_interval') wmInterval = Math.max(4, Math.min(60, parseInt(cfgs[i].value || '14') || 14))
+        if (cfgs[i].key === "wm_enabled") wmEnabled = cfgs[i].value === "0" ? "0" : "1";
+        if (cfgs[i].key === "wm_opacity") wmOpacity = Math.max(15, Math.min(95, parseInt(cfgs[i].value || "55") || 55));
+        if (cfgs[i].key === "wm_interval") wmInterval = Math.max(4, Math.min(60, parseInt(cfgs[i].value || "14") || 14));
       }
-    } catch (e) {}
-
-    // بيانات الطالب للوترمارك (الرقم المسجل بيه هو الأبرز)
-    var wmName = '', wmPhone = ''
+    } catch (e) {
+    }
+    var wmName = "", wmPhone = "";
     if (row.studentId) {
       try {
-        const st = await db.student.findUnique({ where: { id: row.studentId } })
-        if (st) { wmName = st.name || ''; wmPhone = st.phone || '' }
-      } catch (e) {}
+        const st = await db.student.findUnique({ where: { id: row.studentId } });
+        if (st) {
+          wmName = st.name || "";
+          wmPhone = st.phone || "";
+        }
+      } catch (e) {
+      }
     }
-
-    // QR الووترمارك (2026-و6): بيتولد في السيرفر خصيص للطالب — محتويه
-    // المنصة + اسمه + رقمه — لو الفيديو اتسرب، مسح الكود بيحدد مين سجّله فورًا
-    var wmQr = ''
-    if (wmEnabled === '1' && (wmName || wmPhone)) {
+    var wmQr = "";
+    if (wmEnabled === "1" && (wmName || wmPhone)) {
       try {
-        const qrSvg = await QRCode.toString('Math Genius | ' + wmName + ' | ' + wmPhone, {
-          type: 'svg', margin: 0, width: 64, errorCorrectionLevel: 'M',
-          color: { dark: '#000000', light: '#ffffff' },
-        })
-        wmQr = 'data:image/svg+xml;base64,' + Buffer.from(qrSvg, 'utf8').toString('base64')
-      } catch (e) { wmQr = '' }
+        const qrSvg = await QRCode.toString("Math Genius | " + wmName + " | " + wmPhone, {
+          type: "svg",
+          margin: 0,
+          width: 64,
+          errorCorrectionLevel: "M",
+          color: { dark: "#000000", light: "#ffffff" }
+        });
+        wmQr = "data:image/svg+xml;base64," + Buffer.from(qrSvg, "utf8").toString("base64");
+      } catch (e) {
+        wmQr = "";
+      }
     }
-
-    const ytId = getYouTubeId(video.url || '')
-    const mediaId = mediaIdFromPath(video.filePath || '')
-    // (و35) أي لينك بيتشغل — مش شرط يوتيوب أو ينتهي بامتداد فيديو:
-    // Drive وDropbox بيتحولوا لصيغة مباشرة تلقائيًا، وأي لينك تاني
-    // بيتقابل للمشغل العادي — ولو فشل التشغيل فيه رسالة واضحة جوه المشغل
-    const directUrl = (!ytId && !mediaId) ? convertUniversalVideoUrl(String(video.url || '')) : ''
-    const videoIdEsc = htmlEscape(video.id)
-    const titleEsc = htmlEscape(video.title || '')
-
-    // مفيش أي لينك أصلاً → صفحة خطأ (الفيديو من غير مصدر تشغيل خالص)
-    // (ملغاة 2026-و4: ميزة كود HTML embed اتنست بطلب المستر نفسه)
+    const ytId = getYouTubeId(video.url || "");
+    const mediaId = mediaIdFromPath(video.filePath || "");
+    const directUrl = !ytId && !mediaId ? convertUniversalVideoUrl(String(video.url || "")) : "";
+    const videoIdEsc = htmlEscape(video.id);
+    const titleEsc = htmlEscape(video.title || "");
     if (!ytId && !mediaId && !directUrl) {
-      return pageError('الفيديو ده مفيهوش لينك تشغيل — ضيف رابط يوتيوب أو أي لينك فيديو، أو ارفع ملف الفيديو نفسه من لوحة التحكم.', 415)
+      return pageError("الفيديو ده مفيهوش لينك تشغيل — ضيف رابط يوتيوب أو أي لينك فيديو، أو ارفع ملف الفيديو نفسه من لوحة التحكم.", 415);
     }
-
-    // إعدادات المشغل كـ JSON آمن جوه script
-    const cfg: Record<string, unknown> = {
+    const cfg = {
       videoId: video.id,
-      kind: ytId ? 'youtube' : 'file',
-      resume: resume,
+      kind: ytId ? "youtube" : "file",
+      resume,
       wm: {
-        enabled: wmEnabled === '1',
+        enabled: wmEnabled === "1",
         opacity: wmOpacity / 100,
         interval: wmInterval,
         name: wmName,
         phone: wmPhone,
-        qr: wmQr,
+        qr: wmQr
       },
       /* (MG-2) إعدادات الشكل المحفوظة — لو null المشغل يستخدم احتياطه */
-      pcfg: pcfg,
-    }
+      pcfg
+    };
     if (ytId) {
-      const ob = obfuscate(ytId)
-      // الـ ID مش موجود كنص صريح — مقسوم مشفّر XOR
-      cfg.blob = ob.b
-      cfg.key = ob.k
+      const ob = obfuscate(ytId);
+      cfg.blob = ob.b;
+      cfg.key = ob.k;
     } else if (mediaId) {
-      // توكن موقّع ساعتين مرتبط بالطالب — مكانش هيظهر غير جوه صفحة المشغل
-      cfg.fileUrl = '/api/files/' + mediaId + '?token=' + signVideoToken(mediaId, row.studentId || 'anon') + '&req=' + encodeURIComponent(row.studentId || 'anon')
+      cfg.fileUrl = "/api/files/" + mediaId + "?token=" + signVideoToken(mediaId, row.studentId || "anon") + "&req=" + encodeURIComponent(row.studentId || "anon");
     } else if (directUrl) {
-      // (المشغل العادي) لينك فيديو من أي موقع — يوتيوب/ملفات مباشرة/Drive/Dropbox/Cloudinary
-      // بيتشغل في مشغلنا العادي من غير أي يوتيوب + إعدادات جودة ظاهرة
-      cfg.fileUrl = directUrl
-      // (و35) لينكات Cloudinary بياخدوا قايمة جودات حقيقية (1080/720/480/360)
-      if (isCloudinaryVideoUrl(directUrl)) cfg.cloudinary = true
-      // (2026-ص3 + ز19) لينكات archive.org بياخدوا كل نسخ الجودة الموجودة في
-      // العنصر + الافتراضي أعلى جودة من نفس الدرس — طلب المستر
+      cfg.fileUrl = directUrl;
+      if (isCloudinaryVideoUrl(directUrl)) cfg.cloudinary = true;
       if (!/\.m3u8(\?|$)/i.test(String(cfg.fileUrl))) {
-        const archLv = await archiveOrgLevels(String(cfg.fileUrl))
+        const archLv = await archiveOrgLevels(String(cfg.fileUrl));
         if (archLv && archLv.levels.length > 1) {
-          cfg.archive = archLv.levels
-          cfg.fileUrl = archLv.defaultUrl // الافتراضي = أعلى نسخة من نفس الدرس
+          cfg.archive = archLv.levels;
+          cfg.fileUrl = archLv.defaultUrl;
         }
-        // لو فشل السيرفر هنا — archClientFallback جوه صفحة المشغل بيجيب
-        // الميتاداتا من جهاز الطالب مباشرة ويبني القايمة (ز19)
       }
     }
-    const cfgJson = JSON.stringify(cfg).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026')
-
-    const html = PLAYER_PAGE.replace('__CFG__', cfgJson).replace('__TITLE__', titleEsc)
-
+    const cfgJson = JSON.stringify(cfg).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
+    const html = PLAYER_PAGE.replace("__CFG__", cfgJson).replace("__TITLE__", titleEsc);
     return new NextResponse(html, {
       status: 200,
       headers: {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-store, private, max-age=0',
-        'X-Frame-Options': 'SAMEORIGIN',
-        'Referrer-Policy': 'no-referrer',
-      },
-    })
-  } catch (error: any) {
-    console.error('player route error:', error)
-    return pageError('حصل خطأ في تشغيل الفيديو — جرب تاني.', 500)
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store, private, max-age=0",
+        "X-Frame-Options": "SAMEORIGIN",
+        "Referrer-Policy": "no-referrer"
+      }
+    });
+  } catch (error) {
+    console.error("player route error:", error);
+    return pageError("حصل خطأ في تشغيل الفيديو — جرب تاني.", 500);
   }
 }
-
-/* ============================================================
-   صفحة المشغل — قالب واحد فيه كل الحماية والوترمارك
-   (exported عشان اختبار كود المشغل المتشحن نفسه — ز19)
-   ============================================================ */
 export const PLAYER_PAGE = `<!doctype html>
 <html dir="rtl" lang="ar">
 <head>
@@ -757,9 +602,6 @@ function esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;')
 /* ===== فك تشفير معرف اليوتيوب في الذاكرة بس ===== */
 function deobfuscate(b64, key){
   try{
-    // الإصلاح المهم: السيرفر بيعمل XOR بالبايتات الخام لنص المفتاح نفسه
-    // (المفتاح base64url — atob بترفضه وبترجع غلط فالفيديو مش بيفتح أبدًا).
-    // بنستخدم نص المفتاح زي ما هو كباد XOR — مطابق تمامًا للسيرفر.
     var kb = String(key), pb = atob(b64), out = '';
     for(var i=0;i<pb.length;i++){ out += String.fromCharCode(pb.charCodeAt(i) ^ kb.charCodeAt(i % kb.length)); }
     return out;
@@ -1921,8 +1763,6 @@ function mountYouTube(){
   /* (ز20) المقاس فورًا قبل بناء المشغل عشان الـ viewport الداخلي يولد HD */
   layoutWrap();
   ensureYtCovers();
-  // شاشة البداية — **صورة الفيديو الحقيقية من يوتيوب** (بتغطي أي عنوان/
-  // برanding بتاع يوتيوب لحظة التحميل) + دوسة الطالب = إذن تشغيل بالصوت
   var startOv = document.createElement('div');
   startOv.id='startOv';
   startOv.innerHTML = '<img src="https://i.ytimg.com/vi/' + ytId + '/maxresdefault.jpg" ' +
@@ -1944,7 +1784,6 @@ function mountYouTube(){
   fsb.addEventListener('click', function(e){ e.preventDefault(); e.stopPropagation(); toggleFs(); });
   fsb.addEventListener('touchend', function(e){ e.preventDefault(); e.stopPropagation(); toggleFs(); });
   wrap.appendChild(fsb);
-  // شاشة النهاية (بتغطي شاشة يوتيوب النهائية بالعنوان والاقتراحات)
   var endOv = document.createElement('div'); endOv.id='endOv';
   endOv.innerHTML = '<p>🎉 خلصت الفيديو — برافو عليك!</p><button type="button" id="replayBtn">شوفه تاني ↺</button>';
   wrap.appendChild(endOv);
@@ -2631,6 +2470,6 @@ if(CFG.kind === 'file'){
 }
 /* (يوتيوب: النقر المفرد على tapLayer = تشغيل/إيقاف، وملء الشاشة من زرار
    شريطنا — الدبل كليك اتشال عشان مايتضاربش مع النقر المفرد) */
-</script>
+<\/script>
 </body>
-</html>`
+</html>`;

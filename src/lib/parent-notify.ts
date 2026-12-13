@@ -1,599 +1,457 @@
-// ============================================================
-// (2026-و87) إشعارات أولياء الأمور — طلب المستر:
-//   «لما الطالب يسلّم امتحان أو واجب — ولي الأمر ياخد إشعار
-//    فيه اسم ابنه واسم الامتحان/الواجب ودرجته»
-// ============================================================
-//   - الجدول parent_notifications (بالشكل اللي اتطلب حرفيًا):
-//       id INTEGER PK AUTOINCREMENT | parent_id TEXT (رقم ولي الأمر مطبّع)
-//       student_name TEXT | message TEXT | is_read INTEGER 0/1 | created_at DATETIME
-//   - parent_id = رقم موبايل ولي الأمر بصيغة 11 رقم (010xxxxxxxx) —
-//     نفس تطبيع دخول حساب ولي الأمر، فالإشعار بيوصل لكل مستر مربوط
-//     بالطالب (تليفون ولي الأمر على حسابه + حسابات Parent المدموجة و79)
-//   - القوالب تحت PARENT_EXAM_TEMPLATE / PARENT_HOMEWORK_TEMPLATE —
-//     تعديل كلام الرسالة بيتم من الملف ده بس (سهل ومركزي)
-//   - insert متسامح: أي فشل في الإشعار **مابيبوّظش** التسليم نفسه
-//
-//   (2026-و88) الجزء الخارجي — طلب المستر: «الإشعار بيظهر لولي الأمر على
-//   الموبايل بره، أول ما يضغط عليه يفتح التليفون ويدخله على صفحة تسجيل
-//   الدخول بتاعت المنصة، وهو يسجل دخوله ويشوف الإشعار جوه المنصة —
-//   يعني الاتنين»
-//
-//   (2026-و89) تحديث الجزء الخارجي بطلب المستر الحرفي: «الاشعار اللي هيجي
-//   لولي الأمر بره مش هيجي على الواتساب — يجي زي برومبت البراوزر، ولما
-//   يدوس عليه يخش على الاشعارات اللي جوه المنصة»:
-//     → **Web Push حقيقي** (Service Worker + VAPID): نبعت إشعار براوزر
-//       لكل جهاز اشترك لرقم ولي الأمر (ParentPushSubscription) — بيظهر
-//       على شاشة الموبايل بره المنصة، وضغطة عليه بتفتح /#parent-login
-//     → الاشتراك بيتم من بوب-أب «تفعيل الإشعارات» في بورتال ولي الأمر
-//       (PushPermissionBanner + lib/push.ts + public/sw.js)
-//     → مفيش اشتراكات = مفيش إشعار خارجي، والإشعار الداخلي شغال زي ما هو
-// ============================================================
-import { db } from '@/lib/db'
-import { gradeVariants } from '@/lib/grade-names'
-import { sendParentPush } from '@/lib/push'
-
-/* ============================================================
-   ✏️✏️ قوالب رسائل ولي الأمر — عدّل الكلام من هنا براحتك ✏️✏️
-   المتاح في القالب:
-     {student}  اسم الطالب
-     {title}    اسم الامتحان أو الواجب
-     {score}    الدرجة اللي جابها
-     {max}      الدرجة النهائية
-     {percent}  النسبة المئوية
-   ملاحظة: الدرجة بتتكتب «X من Y» مش «X/Y» — عشان اتجاه العربي
-   ما يقلبش الأرقام بصريًا (درس و65)
-   ============================================================ */
+import { db } from "@/lib/db";
+import { gradeVariants } from "@/lib/grade-names";
+import { sendParentPush } from "@/lib/push";
 export const PARENT_EXAM_TEMPLATE = [
-  '🎓 متابعة من منصة Maths Genius',
-  'الطالب/ة: {student}',
-  'سلّم امتحان «{title}»',
-  'الدرجة: {score} من {max} — النسبة {percent}%',
-  '',
-  'تقدر تشوف التفاصيل الكاملة وإجابات ابنك من حساب ولي الأمر في المنصة.',
-  'Mr.Wael Khodair',
-].join('\n')
-
+  "🎓 متابعة من منصة Maths Genius",
+  "الطالب/ة: {student}",
+  "سلّم امتحان «{title}»",
+  "الدرجة: {score} من {max} — النسبة {percent}%",
+  "",
+  "تقدر تشوف التفاصيل الكاملة وإجابات ابنك من حساب ولي الأمر في المنصة.",
+  "Mr.Wael Khodair"
+].join("\n");
 export const PARENT_HOMEWORK_TEMPLATE = [
-  '📝 متابعة من منصة Maths Genius',
-  'الطالب/ة: {student}',
-  'سلّم واجب «{title}»',
-  'الدرجة: {score} من {max} — النسبة {percent}%',
-  '',
-  'تقدر تشوف التفاصيل الكاملة وإجابات ابنك من حساب ولي الأمر في المنصة.',
-  'Mr.Wael Khodair',
-].join('\n')
-
-/* ============================================================
-   ✏️✏️ قوالب الإشعار اللي بيظهر **بره على شاشة موبايل ولي الأمر**
-   (Web Push — و89) — عدّل الكلام من هنا براحتك
-   نفس متغيرات القوالب الداخلية — العنوان والنص اللي بيظهروا على
-   شاشة القفل/النوتيفيكيشن بار، وضغطة عليهم بتفتح شاشة دخول ولي الأمر
-   ============================================================ */
-export const PARENT_PUSH_EXAM_TITLE = '🔔 متابعة من منصة Math Genius'
-export const PARENT_PUSH_HOMEWORK_TITLE = '📝 متابعة من منصة Math Genius'
-export const PARENT_PUSH_EXAM_BODY = 'الطالب/ة {student} سلّم امتحان «{title}» — الدرجة: {score} من {max} ({percent}%)'
-export const PARENT_PUSH_HOMEWORK_BODY = 'الطالب/ة {student} سلّم واجب «{title}» — الدرجة: {score} من {max} ({percent}%)'
-
-/* ============================================================
-   (2026-و96) قوالب **إشعار الاستلام الفوري** — طلب المستر الحرفي:
-   «كل ما الطالب بيعمل حاجة تجيه رسالة على طول في ثانية — بكل حاجة».
-   المشكلة كانت: الإشعار كان بيستنى اكتمال تصحيح الـ AI للمقالي
-   (دقايق) فبيوصل متأخر — أو لو التصحيح اتقطع مابيوصلش خالص.
-   الحل: أول ما التسليم يوصل بنبعت إشعار استلام فوري بالاسم والنوع،
-   وبعدين إشعار الدرجة بيوصله لما التصحيح يخلص (إشعارين مختلفين
-   الـ tag — مبيستبدلوش بعض). الواجب اللي من غير مقالي درجته
-   بتعرف فورًا فبيتبعت إشعار الدرجة نفسه على طول من غير استلام.
-   ============================================================ */
+  "📝 متابعة من منصة Maths Genius",
+  "الطالب/ة: {student}",
+  "سلّم واجب «{title}»",
+  "الدرجة: {score} من {max} — النسبة {percent}%",
+  "",
+  "تقدر تشوف التفاصيل الكاملة وإجابات ابنك من حساب ولي الأمر في المنصة.",
+  "Mr.Wael Khodair"
+].join("\n");
+export const PARENT_PUSH_EXAM_TITLE = "🔔 متابعة من منصة Math Genius";
+export const PARENT_PUSH_HOMEWORK_TITLE = "📝 متابعة من منصة Math Genius";
+export const PARENT_PUSH_EXAM_BODY = "الطالب/ة {student} سلّم امتحان «{title}» — الدرجة: {score} من {max} ({percent}%)";
+export const PARENT_PUSH_HOMEWORK_BODY = "الطالب/ة {student} سلّم واجب «{title}» — الدرجة: {score} من {max} ({percent}%)";
 export const PARENT_SUBMIT_EXAM_TEMPLATE = [
-  '📥 تسليم جديد من منصة Maths Genius',
-  'الطالب/ة: {student}',
-  'سلّم امتحان «{title}» للتو',
-  '',
-  'التصحيح جاري دلوقتي — إشعار الدرجة هيوصلك في رسالة تانية حال ما يخلص.',
-  'Mr.Wael Khodair',
-].join('\n')
-
+  "📥 تسليم جديد من منصة Maths Genius",
+  "الطالب/ة: {student}",
+  "سلّم امتحان «{title}» للتو",
+  "",
+  "التصحيح جاري دلوقتي — إشعار الدرجة هيوصلك في رسالة تانية حال ما يخلص.",
+  "Mr.Wael Khodair"
+].join("\n");
 export const PARENT_SUBMIT_HOMEWORK_TEMPLATE = [
-  '📥 تسليم جديد من منصة Maths Genius',
-  'الطالب/ة: {student}',
-  'سلّم واجب «{title}» للتو',
-  '',
-  'التصحيح جاري دلوقتي — إشعار الدرجة هيوصلك في رسالة تانية حال ما يخلص.',
-  'Mr.Wael Khodair',
-].join('\n')
-
-export const PARENT_PUSH_SUBMIT_EXAM_TITLE = '📥 تسليم جديد — Math Genius'
-export const PARENT_PUSH_SUBMIT_HOMEWORK_TITLE = '📥 تسليم جديد — Math Genius'
-export const PARENT_PUSH_SUBMIT_EXAM_BODY = 'الطالب/ة {student} سلّم امتحان «{title}» — التصحيح جاري وإشعار الدرجة جاي'
-export const PARENT_PUSH_SUBMIT_HOMEWORK_BODY = 'الطالب/ة {student} سلّم واجب «{title}» — التصحيح جاري وإشعار الدرجة جاي'
-
-/* ============================================================
-   (Z-30) قوالب **إشعار الإسناد الجديد** — طلب المستر الحرفي:
-   «يجي رسالة لولي الأمر إن ابنه عليه واجب أو امتحان» — أول ما
-   الأدمن ينزل واجب/امتحان جديد، ولي الأمر يوصله إشعار فورًا.
-   ============================================================ */
+  "📥 تسليم جديد من منصة Maths Genius",
+  "الطالب/ة: {student}",
+  "سلّم واجب «{title}» للتو",
+  "",
+  "التصحيح جاري دلوقتي — إشعار الدرجة هيوصلك في رسالة تانية حال ما يخلص.",
+  "Mr.Wael Khodair"
+].join("\n");
+export const PARENT_PUSH_SUBMIT_EXAM_TITLE = "📥 تسليم جديد — Math Genius";
+export const PARENT_PUSH_SUBMIT_HOMEWORK_TITLE = "📥 تسليم جديد — Math Genius";
+export const PARENT_PUSH_SUBMIT_EXAM_BODY = "الطالب/ة {student} سلّم امتحان «{title}» — التصحيح جاري وإشعار الدرجة جاي";
+export const PARENT_PUSH_SUBMIT_HOMEWORK_BODY = "الطالب/ة {student} سلّم واجب «{title}» — التصحيح جاري وإشعار الدرجة جاي";
 export const PARENT_ASSIGN_EXAM_TEMPLATE = [
-  '📢 امتحان جديد لابنك — منصة Maths Genius',
-  'الطالب/ة: {student}',
-  'اتضاف امتحان جديد: «{title}»',
-  '',
-  'شجّع ابنك يدخل المنصة ويحل الامتحان بدري قبل ميعاده.',
-  'Mr.Wael Khodair',
-].join('\n')
-
+  "📢 امتحان جديد لابنك — منصة Maths Genius",
+  "الطالب/ة: {student}",
+  "اتضاف امتحان جديد: «{title}»",
+  "",
+  "شجّع ابنك يدخل المنصة ويحل الامتحان بدري قبل ميعاده.",
+  "Mr.Wael Khodair"
+].join("\n");
 export const PARENT_ASSIGN_HOMEWORK_TEMPLATE = [
-  '📚 واجب جديد لابنك — منصة Maths Genius',
-  'الطالب/ة: {student}',
-  'اتضاف واجب جديد: «{title}»',
-  '',
-  'شجّع ابنك يدخل المنصة ويحل الواجب بدري قبل ميعاد التسليم.',
-  'Mr.Wael Khodair',
-].join('\n')
-
-export const PARENT_PUSH_ASSIGN_EXAM_TITLE = '📢 امتحان جديد لابنك — Math Genius'
-export const PARENT_PUSH_ASSIGN_HOMEWORK_TITLE = '📚 واجب جديد لابنك — Math Genius'
-export const PARENT_PUSH_ASSIGN_EXAM_BODY = 'الطالب/ة {student} عليه امتحان جديد: «{title}» — شجّعه يحله بدري'
-export const PARENT_PUSH_ASSIGN_HOMEWORK_BODY = 'الطالب/ة {student} عليه واجب جديد: «{title}» — شجّعه يحله بدري'
-
-/* ============================================================
-   (Z-30) قوالب **تذكير الـ 24 ساعة** — طلب المستر الحرفي:
-   «لو عدى 24 ساعة على الواجب أو الامتحان يجي يشعر لولي الأمر
-   والطالب إن في واجب لسه مسلّمش ولازم يتسلم»
-   ============================================================ */
+  "📚 واجب جديد لابنك — منصة Maths Genius",
+  "الطالب/ة: {student}",
+  "اتضاف واجب جديد: «{title}»",
+  "",
+  "شجّع ابنك يدخل المنصة ويحل الواجب بدري قبل ميعاد التسليم.",
+  "Mr.Wael Khodair"
+].join("\n");
+export const PARENT_PUSH_ASSIGN_EXAM_TITLE = "📢 امتحان جديد لابنك — Math Genius";
+export const PARENT_PUSH_ASSIGN_HOMEWORK_TITLE = "📚 واجب جديد لابنك — Math Genius";
+export const PARENT_PUSH_ASSIGN_EXAM_BODY = "الطالب/ة {student} عليه امتحان جديد: «{title}» — شجّعه يحله بدري";
+export const PARENT_PUSH_ASSIGN_HOMEWORK_BODY = "الطالب/ة {student} عليه واجب جديد: «{title}» — شجّعه يحله بدري";
 export const PARENT_REMIND_EXAM_TEMPLATE = [
-  '⏰ تذكير — امتحان لسه متحلّش — منصة Maths Genius',
-  'الطالب/ة: {student}',
-  'امتحان «{title}» عليه أكتر من 24 ساعة ولسه متحلّش',
-  '',
-  'لزم يحل الامتحان ويسلّمه — تقدر تتابع من حساب ولي الأمر.',
-  'Mr.Wael Khodair',
-].join('\n')
-
+  "⏰ تذكير — امتحان لسه متحلّش — منصة Maths Genius",
+  "الطالب/ة: {student}",
+  "امتحان «{title}» عليه أكتر من 24 ساعة ولسه متحلّش",
+  "",
+  "لزم يحل الامتحان ويسلّمه — تقدر تتابع من حساب ولي الأمر.",
+  "Mr.Wael Khodair"
+].join("\n");
 export const PARENT_REMIND_HOMEWORK_TEMPLATE = [
-  '⏰ تذكير — واجب لسه مسلّمش — منصة Maths Genius',
-  'الطالب/ة: {student}',
-  'الواجب «{title}» عليه أكتر من 24 ساعة ولسه مسلّمش',
-  '',
-  'لازم يتسلم في أقرب وقت — تقدر تتابع من حساب ولي الأمر.',
-  'Mr.Wael Khodair',
-].join('\n')
-
-export const PARENT_PUSH_REMIND_EXAM_TITLE = '⏰ امتحان لسه متحلّش — Math Genius'
-export const PARENT_PUSH_REMIND_HOMEWORK_TITLE = '⏰ واجب لسه مسلّمش — Math Genius'
-export const PARENT_PUSH_REMIND_EXAM_BODY = 'الطالب/ة {student} لسه ما حلّش امتحان «{title}» من أكتر من 24 ساعة — لزم يتسلم'
-export const PARENT_PUSH_REMIND_HOMEWORK_BODY = 'الطالب/ة {student} لسه ما سلمّش واجب «{title}» من أكتر من 24 ساعة — لازم يتسلم'
-
-/* ============================================================
-   (2026-و91) أيقونة الإشعار الخارجي بطلب المستر: «الاشعار يكون
-   بالصورة بتاعة المنصة — صورة الفافيكون بتاعة المستر» — بدل الجرس
-   الأصفر. بنقرا favicon_url من إعدادات المنصة (نفس الصورة اللي جنب
-   لينك الموقع) — ولو مش متاحة أو SVG (متعتمش في إشعارات النظام)
-   بنرجّع للأيقونة الافتراضية. الكاش لكل process — إعدادات المنصة
-   مابتتغيرش كتير، وأي تعديل لوجو بيتطبق بعد أول إرسال جديد.
-   ============================================================ */
-function isValidNotifIcon(p: string): boolean {
-  if (!p) return false
-  if (/\.svg(\?.*)?$/i.test(p)) return false /* الـ SVG مش بيتعرض في إشعارات الموبايل */
-  return /\.(png|jpe?g|webp|gif)(\?.*)?$/i.test(p)
+  "⏰ تذكير — واجب لسه مسلّمش — منصة Maths Genius",
+  "الطالب/ة: {student}",
+  "الواجب «{title}» عليه أكتر من 24 ساعة ولسه مسلّمش",
+  "",
+  "لازم يتسلم في أقرب وقت — تقدر تتابع من حساب ولي الأمر.",
+  "Mr.Wael Khodair"
+].join("\n");
+export const PARENT_PUSH_REMIND_EXAM_TITLE = "⏰ امتحان لسه متحلّش — Math Genius";
+export const PARENT_PUSH_REMIND_HOMEWORK_TITLE = "⏰ واجب لسه مسلّمش — Math Genius";
+export const PARENT_PUSH_REMIND_EXAM_BODY = "الطالب/ة {student} لسه ما حلّش امتحان «{title}» من أكتر من 24 ساعة — لزم يتسلم";
+export const PARENT_PUSH_REMIND_HOMEWORK_BODY = "الطالب/ة {student} لسه ما سلمّش واجب «{title}» من أكتر من 24 ساعة — لازم يتسلم";
+function isValidNotifIcon(p) {
+  if (!p) return false;
+  if (/\.svg(\?.*)?$/i.test(p)) return false;
+  return /\.(png|jpe?g|webp|gif)(\?.*)?$/i.test(p);
 }
-
-var _pushIcon = ''
-export async function resolveParentPushIcon(): Promise<string> {
-  if (_pushIcon) return _pushIcon
+var _pushIcon = "";
+export async function resolveParentPushIcon() {
+  if (_pushIcon) return _pushIcon;
   try {
-    var rows: any = await db.$queryRawUnsafe("SELECT key, value FROM SiteConfig WHERE key IN ('favicon_url','site_logo')")
-    rows = rows || []
-    var v = ''
+    var rows = await db.$queryRawUnsafe("SELECT key, value FROM SiteConfig WHERE key IN ('favicon_url','site_logo')");
+    rows = rows || [];
+    var v = "";
     for (var i = 0; i < rows.length; i++) {
-      if (String(rows[i] && rows[i].key) === 'favicon_url') { v = String((rows[i] && rows[i].value) || ''); break }
-    }
-    if (!isValidNotifIcon(v)) {
-      v = ''
-      for (var j = 0; j < rows.length; j++) {
-        if (String(rows[j] && rows[j].key) === 'site_logo') { v = String((rows[j] && rows[j].value) || ''); break }
+      if (String(rows[i] && rows[i].key) === "favicon_url") {
+        v = String(rows[i] && rows[i].value || "");
+        break;
       }
     }
-    if (isValidNotifIcon(v)) _pushIcon = v
-  } catch (e) {}
-  if (!_pushIcon) _pushIcon = '/push-icon.png'
-  return _pushIcon
-}
-
-/* ملامة قالب الإشعار الخارجي (Push payload) بالقيم الحقيقية.
-   (و91) tag ثابت لكل نوع — بدل Date.now() — عشان الإشعارات المتتالية
-   بتستبدل بعضها في شريط الموبايل بدل ما تتكدس، وكروم مايعتبرهاش
-   إشعارات مزعجة (سبام) ومانحطهاش صامتة */
-/* (2026-و96) ملامة قالب إشعار الاستلام الفوري — tag مختلف
-   (parent-exam-sub / parent-homework-sub) عشان إشعار الاستلام
-   وإشعار الدرجة يظهرمع بعض في شريط الموبايل مبيستبدلوش بعض */
-export async function buildParentSubmitPushPayload(kind: 'exam' | 'homework', studentName: string, title: string): Promise<{ title: string; body: string; url: string; tag: string; icon: string }> {
-  var t = kind === 'exam' ? PARENT_PUSH_SUBMIT_EXAM_TITLE : PARENT_PUSH_SUBMIT_HOMEWORK_TITLE
-  var b = kind === 'exam' ? PARENT_PUSH_SUBMIT_EXAM_BODY : PARENT_PUSH_SUBMIT_HOMEWORK_BODY
-  var body = String(b)
-    .split('{student}').join(String(studentName || 'الطالب'))
-    .split('{title}').join(String(title || ''))
-  var icon = '/push-icon.png'
-  try { icon = await resolveParentPushIcon() } catch (e) {}
-  return {
-    title: String(t),
-    body: body,
-    url: '/#parent-login',
-    tag: 'parent-' + kind + '-sub',
-    icon: icon,
-  }
-}
-
-export async function buildParentPushPayload(kind: 'exam' | 'homework', studentName: string, title: string, score: number, maxScore: number): Promise<{ title: string; body: string; url: string; tag: string; icon: string }> {
-  var s = Number(score) || 0
-  var m = Number(maxScore) || 0
-  var pct = m > 0 ? Math.round((s / m) * 100) : 0
-  var t = kind === 'exam' ? PARENT_PUSH_EXAM_TITLE : PARENT_PUSH_HOMEWORK_TITLE
-  var b = kind === 'exam' ? PARENT_PUSH_EXAM_BODY : PARENT_PUSH_HOMEWORK_BODY
-  var body = String(b)
-    .split('{student}').join(String(studentName || 'الطالب'))
-    .split('{title}').join(String(title || ''))
-    .split('{score}').join(String(s))
-    .split('{max}').join(String(m))
-    .split('{percent}').join(String(pct))
-  var icon = '/push-icon.png'
-  try { icon = await resolveParentPushIcon() } catch (e) {}
-  return {
-    title: String(t),
-    body: body,
-    url: '/#parent-login', /* ضغطة الإشعار بتفتح شاشة دخول ولي الأمر */
-    tag: 'parent-' + kind,
-    icon: icon,
-  }
-}
-
-/* (2026-و96) ملامة قالب رسالة الاستلام الداخلية بالقيم الحقيقية */
-export function buildParentSubmitMessage(kind: 'exam' | 'homework', studentName: string, title: string): string {
-  var tpl = kind === 'exam' ? PARENT_SUBMIT_EXAM_TEMPLATE : PARENT_SUBMIT_HOMEWORK_TEMPLATE
-  return String(tpl)
-    .split('{student}').join(String(studentName || 'الطالب'))
-    .split('{title}').join(String(title || ''))
-}
-
-/* ملامة القالب بالقيم الحقيقية */
-export function buildParentMessage(kind: 'exam' | 'homework', studentName: string, title: string, score: number, maxScore: number): string {
-  var s = Number(score) || 0
-  var m = Number(maxScore) || 0
-  var pct = m > 0 ? Math.round((s / m) * 100) : 0
-  var tpl = kind === 'exam' ? PARENT_EXAM_TEMPLATE : PARENT_HOMEWORK_TEMPLATE
-  return String(tpl)
-    .split('{student}').join(String(studentName || 'الطالب'))
-    .split('{title}').join(String(title || ''))
-    .split('{score}').join(String(s))
-    .split('{max}').join(String(m))
-    .split('{percent}').join(String(pct))
-}
-
-/* تطبيع رقم ولي الأمر — نفس صيغة تسجيل دخول ولي الأمر بالظبط:
-   11 رقم بتبدأ بـ 0 (010xxxxxxxx) — بيتقبل 20-prefix وأي تنسيق غريب */
-export function normalizeParentPhone(raw: string): string {
-  var t = String(raw || '')
-  t = t.replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)) })
-  t = t.replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)) })
-  var digits = t.replace(/[^0-9]/g, '')
-  if (digits.length === 12 && digits.indexOf('20') === 0) digits = '0' + digits.slice(2)
-  else if (digits.length > 11) digits = digits.slice(digits.length - 11)
-  else if (digits.length === 10 && digits.indexOf('1') === 0) digits = '0' + digits
-  return (digits.length === 11 && digits.charAt(0) === '0') ? digits : ''
-}
-
-/* (و45 نفس الدرس) ضمان وجود الجدول — أول INSERT فاشل بعمل CREATE TABLE
-   IF NOT EXISTS بالأعمدة المطلوبة ونعدّي المحاولة — مرة لكل process.
-   ده اللي بيخلي الإنتاج (Turso) بيتعمل فيه الجدول لوحده من غير أي تدخل يدوي */
-var _pnTableReady = false
-export async function ensureParentNotificationsTable(force?: boolean): Promise<void> {
-  if (_pnTableReady && !force) return
-  try {
-    await db.$executeRawUnsafe("CREATE TABLE IF NOT EXISTS parent_notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, parent_id TEXT NOT NULL DEFAULT '', student_name TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '', is_read INTEGER NOT NULL DEFAULT 0, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)")
-    try { await db.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS idx_pn_parent ON parent_notifications(parent_id, is_read)') } catch (e) {}
-    try { await db.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS idx_pn_created ON parent_notifications(created_at)') } catch (e) {}
-    _pnTableReady = true
-  } catch (e) {
-    console.error('[parent-notify] ensure table failed (ignored):', e)
-  }
-}
-
-/* (2026-و96) كل أرقام أولياء الأمور المربوطة بالطالب — بدون تكرار.
-   نفس منطق و37 + و79 (حساب مباشر + حسابات مدموجة) — مشترك بين
-   إشعار الدرجة وإشعار الاستلام الفوري بدل التكرار */
-async function collectParentTargets(studentId: string, parentPhone: string): Promise<string[]> {
-  var targets: string[] = []
-  var pushTarget = function (raw: any) {
-    var n = normalizeParentPhone(String(raw || ''))
-    if (n && targets.indexOf(n) === -1) targets.push(n)
-  }
-  pushTarget(parentPhone)
-  /* حسابات Parent المربوطة مباشرة (و37) */
-  try {
-    var p1: any = await db.$queryRawUnsafe('SELECT phone FROM Parent WHERE studentId = ?', String(studentId))
-    p1 = p1 || []
-    for (var i = 0; i < p1.length; i++) pushTarget(p1[i] && p1[i].phone)
-  } catch (e1) {}
-  /* حسابات Parent المدموجة عبر ParentStudent (و79 — ولي أمر بعدة أبناء) */
-  try {
-    var links: any = await db.$queryRawUnsafe('SELECT parentId FROM ParentStudent WHERE studentId = ?', String(studentId))
-    links = links || []
-    for (var j = 0; j < links.length; j++) {
-      var pid = links[j] && links[j].parentId ? String(links[j].parentId) : ''
-      if (!pid) continue
-      try {
-        var pr: any = await db.$queryRawUnsafe('SELECT phone FROM Parent WHERE id = ? LIMIT 1', pid)
-        pr = pr || []
-        if (pr.length) pushTarget(pr[0] && pr[0].phone)
-      } catch (e2) {}
+    if (!isValidNotifIcon(v)) {
+      v = "";
+      for (var j = 0; j < rows.length; j++) {
+        if (String(rows[j] && rows[j].key) === "site_logo") {
+          v = String(rows[j] && rows[j].value || "");
+          break;
+        }
+      }
     }
-  } catch (e3) {}
-  return targets
+    if (isValidNotifIcon(v)) _pushIcon = v;
+  } catch (e) {
+  }
+  if (!_pushIcon) _pushIcon = "/push-icon.png";
+  return _pushIcon;
 }
-
-/* كتابة الصفوف الداخلية + إرسال الـ Push لكل الأهداف — مشتركة.
-   الإدخال متسامح: أول فشل (جدول ناقص) نعمل CREATE TABLE ونعدّي مرة */
-async function dispatchParentNotice(targets: string[], studentName: string, message: string, payload: { title: string; body: string; url: string; tag: string; icon: string }): Promise<void> {
+export async function buildParentSubmitPushPayload(kind, studentName, title) {
+  var t = kind === "exam" ? PARENT_PUSH_SUBMIT_EXAM_TITLE : PARENT_PUSH_SUBMIT_HOMEWORK_TITLE;
+  var b = kind === "exam" ? PARENT_PUSH_SUBMIT_EXAM_BODY : PARENT_PUSH_SUBMIT_HOMEWORK_BODY;
+  var body = String(b).split("{student}").join(String(studentName || "الطالب")).split("{title}").join(String(title || ""));
+  var icon = "/push-icon.png";
+  try {
+    icon = await resolveParentPushIcon();
+  } catch (e) {
+  }
+  return {
+    title: String(t),
+    body,
+    url: "/#parent-login",
+    tag: "parent-" + kind + "-sub",
+    icon
+  };
+}
+export async function buildParentPushPayload(kind, studentName, title, score, maxScore) {
+  var s = Number(score) || 0;
+  var m = Number(maxScore) || 0;
+  var pct = m > 0 ? Math.round(s / m * 100) : 0;
+  var t = kind === "exam" ? PARENT_PUSH_EXAM_TITLE : PARENT_PUSH_HOMEWORK_TITLE;
+  var b = kind === "exam" ? PARENT_PUSH_EXAM_BODY : PARENT_PUSH_HOMEWORK_BODY;
+  var body = String(b).split("{student}").join(String(studentName || "الطالب")).split("{title}").join(String(title || "")).split("{score}").join(String(s)).split("{max}").join(String(m)).split("{percent}").join(String(pct));
+  var icon = "/push-icon.png";
+  try {
+    icon = await resolveParentPushIcon();
+  } catch (e) {
+  }
+  return {
+    title: String(t),
+    body,
+    url: "/#parent-login",
+    /* ضغطة الإشعار بتفتح شاشة دخول ولي الأمر */
+    tag: "parent-" + kind,
+    icon
+  };
+}
+export function buildParentSubmitMessage(kind, studentName, title) {
+  var tpl = kind === "exam" ? PARENT_SUBMIT_EXAM_TEMPLATE : PARENT_SUBMIT_HOMEWORK_TEMPLATE;
+  return String(tpl).split("{student}").join(String(studentName || "الطالب")).split("{title}").join(String(title || ""));
+}
+export function buildParentMessage(kind, studentName, title, score, maxScore) {
+  var s = Number(score) || 0;
+  var m = Number(maxScore) || 0;
+  var pct = m > 0 ? Math.round(s / m * 100) : 0;
+  var tpl = kind === "exam" ? PARENT_EXAM_TEMPLATE : PARENT_HOMEWORK_TEMPLATE;
+  return String(tpl).split("{student}").join(String(studentName || "الطالب")).split("{title}").join(String(title || "")).split("{score}").join(String(s)).split("{max}").join(String(m)).split("{percent}").join(String(pct));
+}
+export function normalizeParentPhone(raw) {
+  var t = String(raw || "");
+  t = t.replace(/[٠-٩]/g, function(d) {
+    return String("٠١٢٣٤٥٦٧٨٩".indexOf(d));
+  });
+  t = t.replace(/[۰-۹]/g, function(d) {
+    return String("۰۱۲۳۴۵۶۷۸۹".indexOf(d));
+  });
+  var digits = t.replace(/[^0-9]/g, "");
+  if (digits.length === 12 && digits.indexOf("20") === 0) digits = "0" + digits.slice(2);
+  else if (digits.length > 11) digits = digits.slice(digits.length - 11);
+  else if (digits.length === 10 && digits.indexOf("1") === 0) digits = "0" + digits;
+  return digits.length === 11 && digits.charAt(0) === "0" ? digits : "";
+}
+var _pnTableReady = false;
+export async function ensureParentNotificationsTable(force) {
+  if (_pnTableReady && !force) return;
+  try {
+    await db.$executeRawUnsafe("CREATE TABLE IF NOT EXISTS parent_notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, parent_id TEXT NOT NULL DEFAULT '', student_name TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '', is_read INTEGER NOT NULL DEFAULT 0, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)");
+    try {
+      await db.$executeRawUnsafe("CREATE INDEX IF NOT EXISTS idx_pn_parent ON parent_notifications(parent_id, is_read)");
+    } catch (e) {
+    }
+    try {
+      await db.$executeRawUnsafe("CREATE INDEX IF NOT EXISTS idx_pn_created ON parent_notifications(created_at)");
+    } catch (e) {
+    }
+    _pnTableReady = true;
+  } catch (e) {
+    console.error("[parent-notify] ensure table failed (ignored):", e);
+  }
+}
+async function collectParentTargets(studentId, parentPhone) {
+  var targets = [];
+  var pushTarget = function(raw) {
+    var n = normalizeParentPhone(String(raw || ""));
+    if (n && targets.indexOf(n) === -1) targets.push(n);
+  };
+  pushTarget(parentPhone);
+  try {
+    var p1 = await db.$queryRawUnsafe("SELECT phone FROM Parent WHERE studentId = ?", String(studentId));
+    p1 = p1 || [];
+    for (var i = 0; i < p1.length; i++) pushTarget(p1[i] && p1[i].phone);
+  } catch (e1) {
+  }
+  try {
+    var links = await db.$queryRawUnsafe("SELECT parentId FROM ParentStudent WHERE studentId = ?", String(studentId));
+    links = links || [];
+    for (var j = 0; j < links.length; j++) {
+      var pid = links[j] && links[j].parentId ? String(links[j].parentId) : "";
+      if (!pid) continue;
+      try {
+        var pr = await db.$queryRawUnsafe("SELECT phone FROM Parent WHERE id = ? LIMIT 1", pid);
+        pr = pr || [];
+        if (pr.length) pushTarget(pr[0] && pr[0].phone);
+      } catch (e2) {
+      }
+    }
+  } catch (e3) {
+  }
+  return targets;
+}
+async function dispatchParentNotice(targets, studentName, message, payload) {
   for (var k = 0; k < targets.length; k++) {
     try {
       await db.$executeRawUnsafe(
-        'INSERT INTO parent_notifications (parent_id, student_name, message, is_read, created_at) VALUES (?, ?, ?, 0, CURRENT_TIMESTAMP)',
-        targets[k], studentName.slice(0, 120), message
-      )
+        "INSERT INTO parent_notifications (parent_id, student_name, message, is_read, created_at) VALUES (?, ?, ?, 0, CURRENT_TIMESTAMP)",
+        targets[k],
+        studentName.slice(0, 120),
+        message
+      );
     } catch (eIns) {
-      /* المحاولة الأولى فشلت — غالبًا الجدول ناقص (نشر جديد): نعمله ونعدّي مرة */
       try {
-        await ensureParentNotificationsTable(true)
+        await ensureParentNotificationsTable(true);
         await db.$executeRawUnsafe(
-          'INSERT INTO parent_notifications (parent_id, student_name, message, is_read, created_at) VALUES (?, ?, ?, 0, CURRENT_TIMESTAMP)',
-          targets[k], studentName.slice(0, 120), message
-        )
+          "INSERT INTO parent_notifications (parent_id, student_name, message, is_read, created_at) VALUES (?, ?, ?, 0, CURRENT_TIMESTAMP)",
+          targets[k],
+          studentName.slice(0, 120),
+          message
+        );
       } catch (eIns2) {
-        console.error('[parent-notify] insert failed (ignored):', eIns2)
+        console.error("[parent-notify] insert failed (ignored):", eIns2);
       }
     }
   }
-
-  /* (2026-و89) الجزء الخارجي بقى **Web Push حقيقي** بطلب المستر:
-     «مش واتساب — إشعار براوزر يظهر على شاشة الموبايل بره، وضغطة عليه
-     تفتح شاشة دخول ولي الأمر وبعد الدخول يشوف الإشعار جوه المنصة».
-     بنبعت لكل جهاز اشترك لرقم ولي الأمر (ParentPushSubscription).
-     مفيش اشتراكات = مفيش إشعار خارجي — الإشعار الداخلي شغال زي ما هو. */
   try {
-    var pushOut = await Promise.all(targets.map(function (t: string) {
-      return sendParentPush(t, payload).catch(function () { return { sent: 0, failed: 0 } })
-    }))
+    var pushOut = await Promise.all(targets.map(function(t) {
+      return sendParentPush(t, payload).catch(function() {
+        return { sent: 0, failed: 0 };
+      });
+    }));
     for (var w = 0; w < pushOut.length; w++) {
-      var pr = pushOut[w] as any
+      var pr = pushOut[w];
       if (pr && pr.failed > 0) {
-        console.error('[parent-notify] push failed for some devices (ignored): sent=' + pr.sent + ' failed=' + pr.failed)
+        console.error("[parent-notify] push failed for some devices (ignored): sent=" + pr.sent + " failed=" + pr.failed);
       }
     }
   } catch (ePush) {
-    console.error('[parent-notify] push send error (ignored):', ePush)
+    console.error("[parent-notify] push send error (ignored):", ePush);
   }
 }
-
-/**
- * إنشاء إشعارات ولي الأمر بعد تسليم امتحان/واجب — بيتنادى من مسارات
- * التسليم (exams/submit بعد الدرجة النهائية + homework/submit).
- * الإشعار بيتكتب لكل رقم ولي أمر مربوط بالطالب (و37 + و79 multi-child).
- * أي فشل = سجل في اللوج وبس — التسليم مش بيتأثر أبدًا.
- */
-export async function notifyParentsOfResult(opts: { studentId: string; kind: 'exam' | 'homework'; title: string; score: number; maxScore: number; siteUrl?: string }): Promise<void> {
+export async function notifyParentsOfResult(opts) {
   try {
-    if (!opts || !opts.studentId) return
-    await ensureParentNotificationsTable()
-
-    var stu: any = await db.$queryRawUnsafe('SELECT name, parentPhone FROM Student WHERE id = ? LIMIT 1', String(opts.studentId))
-    stu = stu || []
-    if (!stu.length) return
-    var studentName = String(stu[0].name || '')
-
-    var targets = await collectParentTargets(String(opts.studentId), String(stu[0].parentPhone || ''))
-    if (!targets.length) return /* مفيش رقم ولي أمر مسجل — مفيش إشعار (مش مشكلة) */
-
-    var message = buildParentMessage(opts.kind, studentName, opts.title, opts.score, opts.maxScore)
-    var payload = await buildParentPushPayload(opts.kind, studentName, opts.title, opts.score, opts.maxScore)
-    await dispatchParentNotice(targets, studentName, message, payload)
+    if (!opts || !opts.studentId) return;
+    await ensureParentNotificationsTable();
+    var stu = await db.$queryRawUnsafe("SELECT name, parentPhone FROM Student WHERE id = ? LIMIT 1", String(opts.studentId));
+    stu = stu || [];
+    if (!stu.length) return;
+    var studentName = String(stu[0].name || "");
+    var targets = await collectParentTargets(String(opts.studentId), String(stu[0].parentPhone || ""));
+    if (!targets.length) return;
+    var message = buildParentMessage(opts.kind, studentName, opts.title, opts.score, opts.maxScore);
+    var payload = await buildParentPushPayload(opts.kind, studentName, opts.title, opts.score, opts.maxScore);
+    await dispatchParentNotice(targets, studentName, message, payload);
   } catch (e) {
-    console.error('[parent-notify] failed (ignored):', e)
+    console.error("[parent-notify] failed (ignored):", e);
   }
 }
-
-/* ============================================================
-   (2026-و96) إشعار الاستلام الفوري — طلب المستر الحرفي:
-   «كل ما الطالب بيعمل حاجة تجيه رسالة على طول في ثانية، بكل حاجة».
-   بيتنادى من مسارات التسليم **أول ما التسليم يتحفظ** (fire-and-forget
-   جوه after() — مش بيستنى تصحيح المقالي خالص) — فولي الأمر بيشوف
-   «سلّم كذا للتو» في ثواني، وإشعار الدرجة بيوصله بعدها لما التصحيح
-   يخلص (tags مختلفة فمبيستبدلوش بعض).
-   ============================================================ */
-export async function notifyParentsOfSubmission(opts: { studentId: string; kind: 'exam' | 'homework'; title: string; siteUrl?: string }): Promise<void> {
+export async function notifyParentsOfSubmission(opts) {
   try {
-    if (!opts || !opts.studentId) return
-    await ensureParentNotificationsTable()
-
-    var stu: any = await db.$queryRawUnsafe('SELECT name, parentPhone FROM Student WHERE id = ? LIMIT 1', String(opts.studentId))
-    stu = stu || []
-    if (!stu.length) return
-    var studentName = String(stu[0].name || '')
-
-    var targets = await collectParentTargets(String(opts.studentId), String(stu[0].parentPhone || ''))
-    if (!targets.length) return
-
-    var message = buildParentSubmitMessage(opts.kind, studentName, opts.title)
-    var payload = await buildParentSubmitPushPayload(opts.kind, studentName, opts.title)
-    await dispatchParentNotice(targets, studentName, message, payload)
+    if (!opts || !opts.studentId) return;
+    await ensureParentNotificationsTable();
+    var stu = await db.$queryRawUnsafe("SELECT name, parentPhone FROM Student WHERE id = ? LIMIT 1", String(opts.studentId));
+    stu = stu || [];
+    if (!stu.length) return;
+    var studentName = String(stu[0].name || "");
+    var targets = await collectParentTargets(String(opts.studentId), String(stu[0].parentPhone || ""));
+    if (!targets.length) return;
+    var message = buildParentSubmitMessage(opts.kind, studentName, opts.title);
+    var payload = await buildParentSubmitPushPayload(opts.kind, studentName, opts.title);
+    await dispatchParentNotice(targets, studentName, message, payload);
   } catch (e) {
-    console.error('[parent-notify] submission notify failed (ignored):', e)
+    console.error("[parent-notify] submission notify failed (ignored):", e);
   }
 }
-
-/* ============================================================
-   (Z-30) دوال الإسناد والتذكير — نفس نمط notifyParentsOfSubmission:
-   نقرأ الطالب → نجمع أرقام أولياء أموره → صف داخلي + Web Push
-   أي فشل = لوج بس — العملية الأساسية مابتتأثرش أبدًا
-   ============================================================ */
-function fillTpl(tpl: string, studentName: string, title: string): string {
-  return String(tpl)
-    .split('{student}').join(String(studentName || 'الطالب'))
-    .split('{title}').join(String(title || ''))
+function fillTpl(tpl, studentName, title) {
+  return String(tpl).split("{student}").join(String(studentName || "الطالب")).split("{title}").join(String(title || ""));
 }
-
-export async function notifyParentsOfAssignment(opts: { studentId: string; kind: 'exam' | 'homework'; title: string }): Promise<void> {
+export async function notifyParentsOfAssignment(opts) {
   try {
-    if (!opts || !opts.studentId) return
-    await ensureParentNotificationsTable()
-
-    var stu: any = await db.$queryRawUnsafe('SELECT name, parentPhone FROM Student WHERE id = ? LIMIT 1', String(opts.studentId))
-    stu = stu || []
-    if (!stu.length) return
-    var studentName = String(stu[0].name || '')
-
-    var targets = await collectParentTargets(String(opts.studentId), String(stu[0].parentPhone || ''))
-    if (!targets.length) return
-
-    var tpl = opts.kind === 'exam' ? PARENT_ASSIGN_EXAM_TEMPLATE : PARENT_ASSIGN_HOMEWORK_TEMPLATE
-    var pTitle = opts.kind === 'exam' ? PARENT_PUSH_ASSIGN_EXAM_TITLE : PARENT_PUSH_ASSIGN_HOMEWORK_TITLE
-    var pBody = opts.kind === 'exam' ? PARENT_PUSH_ASSIGN_EXAM_BODY : PARENT_PUSH_ASSIGN_HOMEWORK_BODY
-    var message = fillTpl(tpl, studentName, opts.title)
-    var icon = '/push-icon.png'
-    try { icon = await resolveParentPushIcon() } catch (e) {}
-    var payload = { title: String(pTitle), body: fillTpl(pBody, studentName, opts.title), url: '/#parent-login', tag: 'parent-assign-' + opts.kind, icon: icon }
-    await dispatchParentNotice(targets, studentName, message, payload)
-  } catch (e) {
-    console.error('[parent-notify] assignment notify failed (ignored):', e)
-  }
-}
-
-export async function notifyParentOfPendingReminder(opts: { studentId: string; kind: 'exam' | 'homework'; title: string }): Promise<void> {
-  try {
-    if (!opts || !opts.studentId) return
-    await ensureParentNotificationsTable()
-
-    var stu: any = await db.$queryRawUnsafe('SELECT name, parentPhone FROM Student WHERE id = ? LIMIT 1', String(opts.studentId))
-    stu = stu || []
-    if (!stu.length) return
-    var studentName = String(stu[0].name || '')
-
-    var targets = await collectParentTargets(String(opts.studentId), String(stu[0].parentPhone || ''))
-    if (!targets.length) return
-
-    var tpl = opts.kind === 'exam' ? PARENT_REMIND_EXAM_TEMPLATE : PARENT_REMIND_HOMEWORK_TEMPLATE
-    var pTitle = opts.kind === 'exam' ? PARENT_PUSH_REMIND_EXAM_TITLE : PARENT_PUSH_REMIND_HOMEWORK_TITLE
-    var pBody = opts.kind === 'exam' ? PARENT_PUSH_REMIND_EXAM_BODY : PARENT_PUSH_REMIND_HOMEWORK_BODY
-    var message = fillTpl(tpl, studentName, opts.title)
-    var icon = '/push-icon.png'
-    try { icon = await resolveParentPushIcon() } catch (e) {}
-    var payload = { title: String(pTitle), body: fillTpl(pBody, studentName, opts.title), url: '/#parent-login', tag: 'parent-remind-' + opts.kind, icon: icon }
-    await dispatchParentNotice(targets, studentName, message, payload)
-  } catch (e) {
-    console.error('[parent-notify] reminder notify failed (ignored):', e)
-  }
-}
-
-/* ============================================================
-   (2026-دفع) إشعار ولي الأمر بنتيجة مراجعة الدفع — طلب المستر:
-   «لما الطالب يدفع والدفع بتاعه يتقبل يجي له إشعار على الموبايل
-   للطالب وولي الأمر» — القبول والرفض كل واحد بنصه، وبيوصل
-   إشعار داخلي + Web Push بصورة المنصة. أي فشل بيتلقط بصمت.
-   ============================================================ */
-export async function notifyParentsOfPayment(opts: { studentId: string; approved: boolean; amount?: string | number; method?: string }): Promise<void> {
-  try {
-    if (!opts || !opts.studentId) return
-    await ensureParentNotificationsTable()
-    var studentName = ''
+    if (!opts || !opts.studentId) return;
+    await ensureParentNotificationsTable();
+    var stu = await db.$queryRawUnsafe("SELECT name, parentPhone FROM Student WHERE id = ? LIMIT 1", String(opts.studentId));
+    stu = stu || [];
+    if (!stu.length) return;
+    var studentName = String(stu[0].name || "");
+    var targets = await collectParentTargets(String(opts.studentId), String(stu[0].parentPhone || ""));
+    if (!targets.length) return;
+    var tpl = opts.kind === "exam" ? PARENT_ASSIGN_EXAM_TEMPLATE : PARENT_ASSIGN_HOMEWORK_TEMPLATE;
+    var pTitle = opts.kind === "exam" ? PARENT_PUSH_ASSIGN_EXAM_TITLE : PARENT_PUSH_ASSIGN_HOMEWORK_TITLE;
+    var pBody = opts.kind === "exam" ? PARENT_PUSH_ASSIGN_EXAM_BODY : PARENT_PUSH_ASSIGN_HOMEWORK_BODY;
+    var message = fillTpl(tpl, studentName, opts.title);
+    var icon = "/push-icon.png";
     try {
-      var stu: any = await db.$queryRawUnsafe('SELECT name FROM Student WHERE id = ? LIMIT 1', String(opts.studentId))
-      stu = stu || []
-      if (stu.length) studentName = String(stu[0].name || '')
-    } catch (eS) {}
-    var targets = await collectParentTargets(String(opts.studentId), '')
-    if (!targets.length) return
-    var amount = String(opts.amount || '')
-    var method = String(opts.method || '')
-    var message = opts.approved
-      ? 'تم قبول دفع ابنك' + (studentName ? ' (' + studentName + ')' : '') + (amount ? ' بمبلغ ' + amount + ' جنيه' : '') + (method ? ' عن طريق ' + method : '') + ' — المحتوى المدفوع بقى متاح لحسابه.'
-      : 'اترفض دفع ابنك' + (studentName ? ' (' + studentName + ')' : '') + (amount ? ' بمبلغ ' + amount + ' جنيه' : '') + ' — كلم المستر لو حابب تراجع معاه.'
-    var icon = '/push-icon.png'
-    try { icon = await resolveParentPushIcon() } catch (eI) {}
-    await dispatchParentNotice(targets, studentName || 'ولي الأمر', message, {
-      title: opts.approved ? '✅ تم قبول الدفع' : '❌ الدفع اترفض',
-      body: message,
-      url: '/#parent-login',
-      tag: 'parent-payment-' + (opts.approved ? 'ok' : 'no') + '-' + Date.now(),
-      icon: icon,
-    })
+      icon = await resolveParentPushIcon();
+    } catch (e) {
+    }
+    var payload = { title: String(pTitle), body: fillTpl(pBody, studentName, opts.title), url: "/#parent-login", tag: "parent-assign-" + opts.kind, icon };
+    await dispatchParentNotice(targets, studentName, message, payload);
   } catch (e) {
-    console.error('[parent-notify] payment notify failed (ignored):', e)
+    console.error("[parent-notify] assignment notify failed (ignored):", e);
   }
 }
-
-/* ============================================================
-   (2026-محتوى) إشعار ولي الأمر بالمحتوى الجديد — زي منصة مستر شريف:
-   «لما ينزل فيديو/واجب/امتحان جديد لصف ابنه يوصله إشعار» —
-   بيستهدف أولياء أمور الطلاب النشطين في الصف (أو الطلاب المحددين)
-   بإشعار داخلي + Web Push. أي فشل بيتلقط بصمت.
-   ============================================================ */
-export async function notifyParentsOfNewContent(opts: { studentIds?: string[]; grade?: string; kind: 'exam' | 'homework' | 'announcement' | 'book' | 'video'; title: string; body?: string; siteUrl?: string }): Promise<void> {
+export async function notifyParentOfPendingReminder(opts) {
   try {
-    if (!opts || !opts.title) return
-    await ensureParentNotificationsTable()
-
-    /* 1) طلبة الصف (بمطابقة كل صيغ الصف القديمة) أو قايمة طلبة محددة */
-    var ids: string[] = Array.isArray(opts.studentIds) ? opts.studentIds.filter(Boolean) : []
+    if (!opts || !opts.studentId) return;
+    await ensureParentNotificationsTable();
+    var stu = await db.$queryRawUnsafe("SELECT name, parentPhone FROM Student WHERE id = ? LIMIT 1", String(opts.studentId));
+    stu = stu || [];
+    if (!stu.length) return;
+    var studentName = String(stu[0].name || "");
+    var targets = await collectParentTargets(String(opts.studentId), String(stu[0].parentPhone || ""));
+    if (!targets.length) return;
+    var tpl = opts.kind === "exam" ? PARENT_REMIND_EXAM_TEMPLATE : PARENT_REMIND_HOMEWORK_TEMPLATE;
+    var pTitle = opts.kind === "exam" ? PARENT_PUSH_REMIND_EXAM_TITLE : PARENT_PUSH_REMIND_HOMEWORK_TITLE;
+    var pBody = opts.kind === "exam" ? PARENT_PUSH_REMIND_EXAM_BODY : PARENT_PUSH_REMIND_HOMEWORK_BODY;
+    var message = fillTpl(tpl, studentName, opts.title);
+    var icon = "/push-icon.png";
+    try {
+      icon = await resolveParentPushIcon();
+    } catch (e) {
+    }
+    var payload = { title: String(pTitle), body: fillTpl(pBody, studentName, opts.title), url: "/#parent-login", tag: "parent-remind-" + opts.kind, icon };
+    await dispatchParentNotice(targets, studentName, message, payload);
+  } catch (e) {
+    console.error("[parent-notify] reminder notify failed (ignored):", e);
+  }
+}
+export async function notifyParentsOfPayment(opts) {
+  try {
+    if (!opts || !opts.studentId) return;
+    await ensureParentNotificationsTable();
+    var studentName = "";
+    try {
+      var stu = await db.$queryRawUnsafe("SELECT name FROM Student WHERE id = ? LIMIT 1", String(opts.studentId));
+      stu = stu || [];
+      if (stu.length) studentName = String(stu[0].name || "");
+    } catch (eS) {
+    }
+    var targets = await collectParentTargets(String(opts.studentId), "");
+    if (!targets.length) return;
+    var amount = String(opts.amount || "");
+    var method = String(opts.method || "");
+    var message = opts.approved ? "تم قبول دفع ابنك" + (studentName ? " (" + studentName + ")" : "") + (amount ? " بمبلغ " + amount + " جنيه" : "") + (method ? " عن طريق " + method : "") + " — المحتوى المدفوع بقى متاح لحسابه." : "اترفض دفع ابنك" + (studentName ? " (" + studentName + ")" : "") + (amount ? " بمبلغ " + amount + " جنيه" : "") + " — كلم المستر لو حابب تراجع معاه.";
+    var icon = "/push-icon.png";
+    try {
+      icon = await resolveParentPushIcon();
+    } catch (eI) {
+    }
+    await dispatchParentNotice(targets, studentName || "ولي الأمر", message, {
+      title: opts.approved ? "✅ تم قبول الدفع" : "❌ الدفع اترفض",
+      body: message,
+      url: "/#parent-login",
+      tag: "parent-payment-" + (opts.approved ? "ok" : "no") + "-" + Date.now(),
+      icon
+    });
+  } catch (e) {
+    console.error("[parent-notify] payment notify failed (ignored):", e);
+  }
+}
+export async function notifyParentsOfNewContent(opts) {
+  try {
+    if (!opts || !opts.title) return;
+    await ensureParentNotificationsTable();
+    var ids = Array.isArray(opts.studentIds) ? opts.studentIds.filter(Boolean) : [];
     if (ids.length === 0 && opts.grade) {
       try {
-        var vs = gradeVariants(String(opts.grade))
-        var ph = vs.map(function () { return '?' }).join(',')
-        var rowsG: any = await db.$queryRawUnsafe(
-          "SELECT id FROM Student WHERE status IN ('approved','paid','active') AND grade IN (" + ph + ')',
+        var vs = gradeVariants(String(opts.grade));
+        var ph = vs.map(function() {
+          return "?";
+        }).join(",");
+        var rowsG = await db.$queryRawUnsafe(
+          "SELECT id FROM Student WHERE status IN ('approved','paid','active') AND grade IN (" + ph + ")",
           ...vs
-        )
-        ids = (rowsG || []).map(function (r: any) { return String(r.id) })
-      } catch (eG) { ids = [] }
+        );
+        ids = (rowsG || []).map(function(r) {
+          return String(r.id);
+        });
+      } catch (eG) {
+        ids = [];
+      }
     }
-    if (ids.length === 0) return
-
-    /* 2) كل أرقام أولياء الأمور المرتبطين بالطلبة دول — من غير تكرار */
-    var targets: string[] = []
-    var pushTarget = function (raw: any) {
-      var n = normalizeParentPhone(String(raw || ''))
-      if (n && targets.indexOf(n) === -1) targets.push(n)
-    }
-    var CHUNK = 60
+    if (ids.length === 0) return;
+    var targets = [];
+    var pushTarget = function(raw) {
+      var n = normalizeParentPhone(String(raw || ""));
+      if (n && targets.indexOf(n) === -1) targets.push(n);
+    };
+    var CHUNK = 60;
     for (var ci = 0; ci < ids.length; ci += CHUNK) {
-      var slice = ids.slice(ci, ci + CHUNK)
-      var ph2 = slice.map(function () { return '?' }).join(',')
+      var slice = ids.slice(ci, ci + CHUNK);
+      var ph2 = slice.map(function() {
+        return "?";
+      }).join(",");
       try {
-        var s1: any = await db.$queryRawUnsafe('SELECT id, parentPhone FROM Student WHERE id IN (' + ph2 + ')', ...slice)
-        for (var a = 0; a < (s1 || []).length; a++) pushTarget(s1[a] && s1[a].parentPhone)
-      } catch (e1) {}
+        var s1 = await db.$queryRawUnsafe("SELECT id, parentPhone FROM Student WHERE id IN (" + ph2 + ")", ...slice);
+        for (var a = 0; a < (s1 || []).length; a++) pushTarget(s1[a] && s1[a].parentPhone);
+      } catch (e1) {
+      }
       try {
-        var s2: any = await db.$queryRawUnsafe('SELECT phone FROM Parent WHERE studentId IN (' + ph2 + ')', ...slice)
-        for (var b = 0; b < (s2 || []).length; b++) pushTarget(s2[b] && s2[b].phone)
-      } catch (e2) {}
+        var s2 = await db.$queryRawUnsafe("SELECT phone FROM Parent WHERE studentId IN (" + ph2 + ")", ...slice);
+        for (var b = 0; b < (s2 || []).length; b++) pushTarget(s2[b] && s2[b].phone);
+      } catch (e2) {
+      }
       try {
-        var s3: any = await db.$queryRawUnsafe('SELECT p.phone FROM Parent p INNER JOIN ParentStudent ps ON ps.parentId = p.id WHERE ps.studentId IN (' + ph2 + ')', ...slice)
-        for (var c = 0; c < (s3 || []).length; c++) pushTarget(s3[c] && s3[c].phone)
-      } catch (e3) {}
+        var s3 = await db.$queryRawUnsafe("SELECT p.phone FROM Parent p INNER JOIN ParentStudent ps ON ps.parentId = p.id WHERE ps.studentId IN (" + ph2 + ")", ...slice);
+        for (var c = 0; c < (s3 || []).length; c++) pushTarget(s3[c] && s3[c].phone);
+      } catch (e3) {
+      }
     }
-    if (!targets.length) return
-
-    /* 3) نص الرسالة والـ Push */
-    var kindLabel = opts.kind === 'homework' ? 'واجب جديد 📚' : opts.kind === 'exam' ? 'امتحان جديد 📝' : opts.kind === 'book' ? 'كتاب جديد 📖' : opts.kind === 'video' ? 'فيديو جديد 🎬' : 'إعلان جديد 📣'
-    var gradeLabel = String(opts.grade || '')
-    var message = 'في ' + kindLabel.replace(/ 📚| 📝| 📖| 🎬| 📣/g, '') + ': ' + String(opts.title || '').slice(0, 110) + (gradeLabel ? ' — الصف: ' + gradeLabel : '')
-    var icon = '/push-icon.png'
-    try { icon = await resolveParentPushIcon() } catch (eI) {}
-    await dispatchParentNotice(targets, gradeLabel || 'المنصة', message, {
+    if (!targets.length) return;
+    var kindLabel = opts.kind === "homework" ? "واجب جديد 📚" : opts.kind === "exam" ? "امتحان جديد 📝" : opts.kind === "book" ? "كتاب جديد 📖" : opts.kind === "video" ? "فيديو جديد 🎬" : "إعلان جديد 📣";
+    var gradeLabel = String(opts.grade || "");
+    var message = "في " + kindLabel.replace(/ 📚| 📝| 📖| 🎬| 📣/g, "") + ": " + String(opts.title || "").slice(0, 110) + (gradeLabel ? " — الصف: " + gradeLabel : "");
+    var icon = "/push-icon.png";
+    try {
+      icon = await resolveParentPushIcon();
+    } catch (eI) {
+    }
+    await dispatchParentNotice(targets, gradeLabel || "المنصة", message, {
       title: kindLabel,
-      body: String(opts.body || 'تابع مع ابني/بنتي من شاشة ولي الأمر').slice(0, 160),
-      url: opts.siteUrl || '/#parent-login',
-      tag: 'parent-content-' + opts.kind,
-      icon: icon,
-    })
+      body: String(opts.body || "تابع مع ابني/بنتي من شاشة ولي الأمر").slice(0, 160),
+      url: opts.siteUrl || "/#parent-login",
+      tag: "parent-content-" + opts.kind,
+      icon
+    });
   } catch (e) {
-    console.error('[parent-notify] new-content notify failed (ignored):', e)
+    console.error("[parent-notify] new-content notify failed (ignored):", e);
   }
 }

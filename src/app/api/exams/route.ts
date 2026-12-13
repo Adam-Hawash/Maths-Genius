@@ -1,352 +1,317 @@
-import { NextRequest, NextResponse, after } from 'next/server'
-import { db, safeWrite } from '@/lib/db'
-import { notifyStudents } from '@/lib/notify'
-import { notifyParentsOfNewContent } from '@/lib/parent-notify'
-import { notifyParentsOfAssignment } from '@/lib/parent-notify'
-import { isAdmin } from '@/lib/video-guard-server'
-/* (2026-و55) إخفاء إجابات الـ AI في الجداول عن الطالب — تنظيف سيرفري */
-import { questionsJsonForStudent } from '@/lib/table-sanitize'
-
-/* (25-ب1) أعمدة الميزات الجديدة (إظهار الإجابات / المؤقت / جدولة الظهور) —
-   defensive ALTERs بنفس نمط الكود في المشروع: لو العمود موجود الأصلًا
-   الفشل بيتجاهل بصمت. ممنوع db:push — كل قاعدة بيانات بتترقّى تلقائيًا هنا. */
-/* (2026-و29) كاش على مستوى الموديول: كل ALTER = نداء شبكة لقاعدة البيانات — تنفيذها في كل ريكوست كان بيدفع نداءات ضاية في كل تحميل (من أكبر أسباب بطء المنصة) — دلوقتي مرة واحدة لكل instance */
-var _examColsReady: Promise<void> | null = null
+import { NextResponse, after } from "next/server";
+import { db, safeWrite } from "@/lib/db";
+import { notifyStudents } from "@/lib/notify";
+import { notifyParentsOfNewContent } from "@/lib/parent-notify";
+import { notifyParentsOfAssignment } from "@/lib/parent-notify";
+import { isAdmin } from "@/lib/video-guard-server";
+import { questionsJsonForStudent } from "@/lib/table-sanitize";
+var _examColsReady = null;
 async function ensureExamFeatureColumns() {
   if (!_examColsReady) {
-    _examColsReady = (async function () {
-  try { await db.$executeRawUnsafe('ALTER TABLE Exam ADD COLUMN showResult INTEGER DEFAULT 0') } catch (e) {}
-  try { await db.$executeRawUnsafe('ALTER TABLE Exam ADD COLUMN timeLimitMin INTEGER DEFAULT 0') } catch (e) {}
-  try { await db.$executeRawUnsafe('ALTER TABLE Exam ADD COLUMN scheduledAt DATETIME') } catch (e) {}
-  try { await db.$executeRawUnsafe('ALTER TABLE Homework ADD COLUMN scheduledAt DATETIME') } catch (e) {}
-  /* (2026-و26) استهداف الطلاب — نفس نمط الفيديوهات (VideoSchedule.studentIds):
-     JSON array من ids الطلاب — فاضي = الكل يشوفه */
-  try { await db.$executeRawUnsafe("ALTER TABLE Exam ADD COLUMN targetStudentIds TEXT DEFAULT ''") } catch (e) {}
-  /* (2026-و29) استهداف المجموعات — نفس النمط: JSON array بids المجموعات */
-  try { await db.$executeRawUnsafe("ALTER TABLE Exam ADD COLUMN targetGroupIds TEXT DEFAULT ''") } catch (e) {}
-  /* (2026-و115) نهاية مدة الامتحان */
-  try { await db.$executeRawUnsafe('ALTER TABLE Exam ADD COLUMN endsAt DATETIME') } catch (e) {}
-})()
-  }
-  await _examColsReady
-}
-
-/* (2026-و26) تطبيع قايمة الطلاب المستهدفين — بتوصل array أو JSON string
-   والخروج JSON string نظيفة (بدون تكرار). undefined = مش متغيرة */
-function normalizeTargetIds(v: unknown): string | undefined {
-  if (v === undefined || v === null) return undefined
-  var arr: unknown[] = []
-  if (Array.isArray(v)) arr = v
-  else {
-    try { var p = JSON.parse(String(v)); if (Array.isArray(p)) arr = p } catch (e) { return '[]' }
-  }
-  var clean = arr.map(function (x) { return String(x == null ? '' : x).trim() }).filter(Boolean)
-  clean = clean.filter(function (x, i) { return clean.indexOf(x) === i })
-  return JSON.stringify(clean)
-}
-
-/* (2026-و26) قراءة قايمة الاستهداف من صف */
-function parseTargetIds(raw: unknown): string[] {
-  try { var p = JSON.parse(String(raw || '[]')); return Array.isArray(p) ? p : [] } catch (e) { return [] }
-}
-
-/* (2026-و115) نهاية مدة الامتحان — طلب المستر: بعد نهاية المدة الطالب يشوف
-   رسالة «مدة الامتحان خلصت» لمدة يومين، وبعدهم الامتحان يختفي تلقائيًا من
-   قايمة الطلاب. البيانات تفضل في الداتابيز عشان النتايج القديمة متبوظش */
-var EXAM_END_GRACE_MS = 2 * 24 * 60 * 60 * 1000
-
-// Normalize grade names so old and new naming conventions match
-/* (S-4a — توحيد الصفوف) المرجع الموحد بدل النسخة المحلية المكسورة —
-   النسخة المحلية القديمة كانت بتقص «الخامسة الابتدائي» لـ«الخامس» */
-import { gradeVariants, storeGrade } from '@/lib/grade-names'
-
-// ============================================================
-// توزيع النماذج العشوائي (طلب المستر): لما الامتحان يكون فيه نماذج كتير
-// (نموذج أ / نموذج ب ...) الطالب بيشوف **نموذج واحد بس** — عشوائي لكن
-// **ثابت لحسابه** (نفس الطالب + نفس الامتحان = نفس النموذج دايمًا،
-// مفيش إعادة لف لحد ما يلاقي النموذج السهل).
-// الاختيار بيبقى **على السيرفر** — أسئلة النماذج التانية مش بتوصل للطالب أصلًا.
-// ============================================================
-function pickModelIdx(examId: string, studentId: string, n: number): number {
-  var s = String(examId) + '|' + String(studentId)
-  var h = 5381
-  for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0
-  return n > 0 ? h % n : 0
-}
-function applyModelForStudent(exam: any, studentId: string) {
-  try {
-    var models = exam && exam.models ? JSON.parse(exam.models) : []
-    if (!Array.isArray(models) || models.length === 0) return exam
-    /* (2026-و) طلب المستر: "ما يكونش أساسًا إنه عشوائي — ممكن أحط عشوائي
-       ممكن أحط نموذج واحد بس" → لو المستر اختار "نموذج ثابت" كل الطلاب
-       بيشوفوا **نفس النموذج** اللي هو حدده (fixedModel)، ولو عشوائي
-       يفضل الوضع القديم (نموذج ثابت لكل حساب بالهاش) */
-    var idx = -1
-    if (exam.modelMode === 'fixed' && exam.fixedModel) {
-      for (var f = 0; f < models.length; f++) {
-        if (models[f] && models[f].name === exam.fixedModel) { idx = f; break }
+    _examColsReady = async function() {
+      try {
+        await db.$executeRawUnsafe("ALTER TABLE Exam ADD COLUMN showResult INTEGER DEFAULT 0");
+      } catch (e) {
       }
-      if (idx < 0) idx = 0 /* النموذج المحدد اتمسح → الأول */
-    } else {
-      idx = pickModelIdx(exam.id, studentId, models.length)
+      try {
+        await db.$executeRawUnsafe("ALTER TABLE Exam ADD COLUMN timeLimitMin INTEGER DEFAULT 0");
+      } catch (e) {
+      }
+      try {
+        await db.$executeRawUnsafe("ALTER TABLE Exam ADD COLUMN scheduledAt DATETIME");
+      } catch (e) {
+      }
+      try {
+        await db.$executeRawUnsafe("ALTER TABLE Homework ADD COLUMN scheduledAt DATETIME");
+      } catch (e) {
+      }
+      try {
+        await db.$executeRawUnsafe("ALTER TABLE Exam ADD COLUMN targetStudentIds TEXT DEFAULT ''");
+      } catch (e) {
+      }
+      try {
+        await db.$executeRawUnsafe("ALTER TABLE Exam ADD COLUMN targetGroupIds TEXT DEFAULT ''");
+      } catch (e) {
+      }
+      try {
+        await db.$executeRawUnsafe("ALTER TABLE Exam ADD COLUMN endsAt DATETIME");
+      } catch (e) {
+      }
+    }();
+  }
+  await _examColsReady;
+}
+function normalizeTargetIds(v) {
+  if (v === void 0 || v === null) return void 0;
+  var arr = [];
+  if (Array.isArray(v)) arr = v;
+  else {
+    try {
+      var p = JSON.parse(String(v));
+      if (Array.isArray(p)) arr = p;
+    } catch (e) {
+      return "[]";
     }
-    var m = models[idx]
-    if (!m) return exam
-    // **مهم**: بنشيل حقل النماذج كله من الرد — أسئلة النماذج التانية
-    // ما بتوصلش للطالب أصلًا (مفصولين فعليًا مش شكليًا)
-    var out: any = { ...exam }
-    delete out.models
+  }
+  var clean = arr.map(function(x) {
+    return String(x == null ? "" : x).trim();
+  }).filter(Boolean);
+  clean = clean.filter(function(x, i) {
+    return clean.indexOf(x) === i;
+  });
+  return JSON.stringify(clean);
+}
+function parseTargetIds(raw) {
+  try {
+    var p = JSON.parse(String(raw || "[]"));
+    return Array.isArray(p) ? p : [];
+  } catch (e) {
+    return [];
+  }
+}
+var EXAM_END_GRACE_MS = 2 * 24 * 60 * 60 * 1e3;
+import { gradeVariants, storeGrade } from "@/lib/grade-names";
+function pickModelIdx(examId, studentId, n) {
+  var s = String(examId) + "|" + String(studentId);
+  var h = 5381;
+  for (var i = 0; i < s.length; i++) h = (h << 5) + h + s.charCodeAt(i) >>> 0;
+  return n > 0 ? h % n : 0;
+}
+function applyModelForStudent(exam, studentId) {
+  try {
+    var models = exam && exam.models ? JSON.parse(exam.models) : [];
+    if (!Array.isArray(models) || models.length === 0) return exam;
+    var idx = -1;
+    if (exam.modelMode === "fixed" && exam.fixedModel) {
+      for (var f = 0; f < models.length; f++) {
+        if (models[f] && models[f].name === exam.fixedModel) {
+          idx = f;
+          break;
+        }
+      }
+      if (idx < 0) idx = 0;
+    } else {
+      idx = pickModelIdx(exam.id, studentId, models.length);
+    }
+    var m = models[idx];
+    if (!m) return exam;
+    var out = { ...exam };
+    delete out.models;
     return {
       ...out,
-      questions: m.questions ? (typeof m.questions === 'string' ? m.questions : JSON.stringify(m.questions)) : exam.questions,
-      filePath: m.filePath || '',
-      fileType: m.fileType || '',
-      modelName: m.name || ('النموذج ' + (idx + 1)),
-      modelsCount: models.length,
-    }
+      questions: m.questions ? typeof m.questions === "string" ? m.questions : JSON.stringify(m.questions) : exam.questions,
+      filePath: m.filePath || "",
+      fileType: m.fileType || "",
+      modelName: m.name || "النموذج " + (idx + 1),
+      modelsCount: models.length
+    };
   } catch (e) {
-    return exam
+    return exam;
   }
 }
-
-export async function GET(request: NextRequest) {
+export async function GET(request) {
   try {
-    await ensureExamFeatureColumns()
-    const { searchParams } = new URL(request.url)
-    const grade = searchParams.get('grade')
-    const keyword = searchParams.get('keyword')
-    // لو الطلب من حساب طالب → امسح له النموذج المخصص عشوائيًا
-    const studentId = searchParams.get('studentId') || ''
-    // (25-ب1) تمييز الأدمن بنفس النمط الموجود في المشروع (adminId + isAdmin
-    // زي /api/videos بالظبط) — الأدمن بس اللي يشوف العناصر المجدولة
-    const adminId = searchParams.get('adminId')
-    const admin = await isAdmin(adminId)
-    const page = parseInt(searchParams.get('page') || '1')
-    const pageSize = parseInt(searchParams.get('pageSize') || '20')
-
-    const where: Record<string, unknown> = {}
+    await ensureExamFeatureColumns();
+    const { searchParams } = new URL(request.url);
+    const grade = searchParams.get("grade");
+    const keyword = searchParams.get("keyword");
+    const studentId = searchParams.get("studentId") || "";
+    const adminId = searchParams.get("adminId");
+    const admin = await isAdmin(adminId);
+    const page = parseInt(searchParams.get("page") || "1");
+    const pageSize = parseInt(searchParams.get("pageSize") || "20");
+    const where = {};
     if (grade) {
-      /* (2026-ص3) مطابقة تساوي حرفية لكل صيغ نفس الصف — مفيش contains بأول
-         كلمة: كانت بتخلّي امتحان «أولى بكالوريا» يظهر لـ«أولى إعدادي» */
       where.OR = [
-        { grade: { in: gradeVariants(grade) } },
-      ]
+        { grade: { in: gradeVariants(grade) } }
+      ];
     }
     if (keyword) {
-      where.OR = where.OR ? [...(where.OR as unknown[]), { title: { contains: keyword } }] : [{ title: { contains: keyword } }]
+      where.OR = where.OR ? [...where.OR, { title: { contains: keyword } }] : [{ title: { contains: keyword } }];
     }
-    /* (25-ب1) جدولة الظهور: أي امتحان موعده في المستقبل **متنزلش**
-       لأي طلب مش من أدمن (الطالب/الزائر) — هو بس اللي يشوفها (ببادج مجدول).
-       الفلتر الافتراضي = أمان: لو مفيش إثبات أدمن الرد نضيف. */
     if (!admin) {
       where.AND = [
-        { OR: [{ scheduledAt: null }, { scheduledAt: { lte: new Date() } }] },
+        { OR: [{ scheduledAt: null }, { scheduledAt: { lte: /* @__PURE__ */ new Date() } }] },
         /* (2026-و115) الامتحان اللي عدت مدته + مهلة اليومين → مش بينزل للطلاب خالص */
-        { OR: [{ endsAt: null }, { endsAt: { gt: new Date(Date.now() - EXAM_END_GRACE_MS) } }] },
-      ]
+        { OR: [{ endsAt: null }, { endsAt: { gt: new Date(Date.now() - EXAM_END_GRACE_MS) } }] }
+      ];
     }
-
     const [exams, total] = await Promise.all([
       db.exam.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        orderBy: { createdAt: "desc" },
         skip: (page - 1) * pageSize,
-        take: pageSize,
+        take: pageSize
       }),
-      db.exam.count({ where }),
-    ])
-
-    /* (2026-و26) استهداف الطلاب (نفس نمط الفيديوهات): الامتحان الموجه
-       لطلاب محددين **مش بيوصل** غير للي اسمه في القايمة — الفلتر هنا
-       على السيرفر فمفيش أي بيانات بتسرب للطالب المستبعد */
-    let visibleExams = exams as unknown as any[]
+      db.exam.count({ where })
+    ]);
+    let visibleExams = exams;
     if (!admin) {
-      /* (2026-و29) مجموعة الطالب — نداء واحد رخيص (فاضي لو مفيش مجموعة) */
-      var studentGroup = ''
+      var studentGroup = "";
       if (studentId) {
         try {
-          var sgRows = await db.$queryRawUnsafe('SELECT groupId FROM Student WHERE id = ? LIMIT 1', studentId) as any[]
-          if (sgRows && sgRows.length > 0) studentGroup = String(sgRows[0].groupId || '')
-        } catch (sgErr) {}
+          var sgRows = await db.$queryRawUnsafe("SELECT groupId FROM Student WHERE id = ? LIMIT 1", studentId);
+          if (sgRows && sgRows.length > 0) studentGroup = String(sgRows[0].groupId || "");
+        } catch (sgErr) {
+        }
       }
-      visibleExams = visibleExams.filter(function (e) {
-        var t = parseTargetIds(e && (e as any).targetStudentIds)
-        var g = parseTargetIds(e && (e as any).targetGroupIds)
-        /* (2026-و29) من غير استهداف = الكل — لو فيه استهداف طلاب أو مجموعات:
-           الطالب يشوفه لو اسمه في قايمة الطلاب أو مجموعته في قايمة المجموعات */
-        if (t.length === 0 && g.length === 0) return true
-        var byStudent = !!studentId && t.indexOf(studentId) !== -1
-        var byGroup = !!studentGroup && g.indexOf(studentGroup) !== -1
-        return byStudent || byGroup
-      })
+      visibleExams = visibleExams.filter(function(e) {
+        var t = parseTargetIds(e && e.targetStudentIds);
+        var g = parseTargetIds(e && e.targetGroupIds);
+        if (t.length === 0 && g.length === 0) return true;
+        var byStudent = !!studentId && t.indexOf(studentId) !== -1;
+        var byGroup = !!studentGroup && g.indexOf(studentGroup) !== -1;
+        return byStudent || byGroup;
+      });
     }
-
-    // توزيع النموذج للطالب (عشوائي ثابت أو نموذج واحد ثابت للكل حسب اختيار
-    // المستر) — وإلا الامتحان زي ما هو
-    let outExams = studentId ? visibleExams.map(function (e: any) { return applyModelForStudent(e, studentId) }) : visibleExams
-
-    /* (2026-و115) المدة عدّت (لسه في مهلة اليومين) → flag ended + تفريغ أي
-       محتوى أسئلة/ملفات — الطالب يشوف رسالة «مدة الامتحان خلصت» بس ومفيش
-       أي تسريب لمحتوى الامتحان بعد قفله */
+    let outExams = studentId ? visibleExams.map(function(e) {
+      return applyModelForStudent(e, studentId);
+    }) : visibleExams;
     if (!admin) {
-      var nowEndMs = Date.now()
-      outExams = (outExams as any[]).map(function (e: any) {
-        if (!e || !e.endsAt) return e
-        var endMs = new Date(e.endsAt).getTime()
-        if (isNaN(endMs) || nowEndMs < endMs) return e
+      var nowEndMs = Date.now();
+      outExams = outExams.map(function(e) {
+        if (!e || !e.endsAt) return e;
+        var endMs = new Date(e.endsAt).getTime();
+        if (isNaN(endMs) || nowEndMs < endMs) return e;
         return Object.assign({}, e, {
           ended: true,
-          questions: '',
-          models: '',
-          filePath: '',
-          fileType: '',
-          answerKeyPath: '',
-          answerKeyType: '',
-        })
-      })
+          questions: "",
+          models: "",
+          filePath: "",
+          fileType: "",
+          answerKeyPath: "",
+          answerKeyType: ""
+        });
+      });
     }
-
-    /* (2026-و55) للطالب (مش أدمن): الجداول اللي الـ AI مجاوبها كله بتتفضى —
-       الطالب هو اللي يكتب فيها، والقيم الأصلية بتفضل في الداتابيز للإدمن */
     if (!admin) {
-      outExams = (outExams as any[]).map(function (e: any) {
-        if (!e || typeof e.questions !== 'string' || e.questions.indexOf('table') === -1) return e
+      outExams = outExams.map(function(e) {
+        if (!e || typeof e.questions !== "string" || e.questions.indexOf("table") === -1) return e;
         try {
-          return Object.assign({}, e, { questions: questionsJsonForStudent(e.questions) as string })
+          return Object.assign({}, e, { questions: questionsJsonForStudent(e.questions) });
         } catch (sErr) {
-          return e
+          return e;
         }
-      })
+      });
     }
-
-    /* (25-ب1) للأدمن بس: بادج «مجدول» — العناصر اللي موعدها في المستقبل
-       بترجع مع flag scheduled: true عشان اللوحة تعرضها بوضوح */
     if (admin) {
-      var nowAdmMs = Date.now()
-      outExams = (outExams as any[]).map(function (e: any) {
-        var isScheduled = e && e.scheduledAt ? new Date(e.scheduledAt).getTime() > nowAdmMs : false
-        /* (2026-و115) بادجات المدة للأدمن: expired = المدة خلصت، ended = لسه في مهلة اليومين */
-        var endMsAdm = e && e.endsAt ? new Date(e.endsAt).getTime() : 0
-        var expiredAdm = !!endMsAdm && nowAdmMs >= endMsAdm
-        return { ...e, scheduled: isScheduled, expired: expiredAdm, ended: expiredAdm && nowAdmMs < endMsAdm + EXAM_END_GRACE_MS }
-      })
+      var nowAdmMs = Date.now();
+      outExams = outExams.map(function(e) {
+        var isScheduled = e && e.scheduledAt ? new Date(e.scheduledAt).getTime() > nowAdmMs : false;
+        var endMsAdm = e && e.endsAt ? new Date(e.endsAt).getTime() : 0;
+        var expiredAdm = !!endMsAdm && nowAdmMs >= endMsAdm;
+        return { ...e, scheduled: isScheduled, expired: expiredAdm, ended: expiredAdm && nowAdmMs < endMsAdm + EXAM_END_GRACE_MS };
+      });
     }
-
-    return NextResponse.json({ exams: outExams, total, page, pageSize, totalPages: Math.ceil(total / pageSize) })
-  } catch (error: any) {
-    console.error('Exams fetch error:', error)
-    return NextResponse.json({ error: 'Server error: ' + (error.message || String(error)) }, { status: 500 })
+    return NextResponse.json({ exams: outExams, total, page, pageSize, totalPages: Math.ceil(total / pageSize) });
+  } catch (error) {
+    console.error("Exams fetch error:", error);
+    return NextResponse.json({ error: "Server error: " + (error.message || String(error)) }, { status: 500 });
   }
 }
-
-export async function POST(request: NextRequest) {
+export async function POST(request) {
   try {
-    await ensureExamFeatureColumns()
-    const body = await request.json()
-    const { title, content, grade, filePath, fileType, questions, models, modelMode, fixedModel, passScore, answerKeyPath, answerKeyType, thumbnail, showResult, timeLimitMin, scheduledAt, endsAt, targetStudentIds, targetGroupIds } = body
-
-    /* (وN8-مج) إضافة امتحان للأدمن المسجل فقط — كان مفتوح لأي حد على
-       الإنترنت يضيف امتحانات ويعبّي أسئلة واجابات من أدوات المطوّر */
-    var exAdmin = await isAdmin(body.adminId)
+    await ensureExamFeatureColumns();
+    const body = await request.json();
+    const { title, content, grade, filePath, fileType, questions, models, modelMode, fixedModel, passScore, answerKeyPath, answerKeyType, thumbnail, showResult, timeLimitMin, scheduledAt, endsAt, targetStudentIds, targetGroupIds } = body;
+    var exAdmin = await isAdmin(body.adminId);
     if (!exAdmin) {
-      return NextResponse.json({ error: 'غير مصرح — تسجيل دخول الأدمن مطلوب' }, { status: 401 })
+      return NextResponse.json({ error: "غير مصرح — تسجيل دخول الأدمن مطلوب" }, { status: 401 });
     }
-
     if (!title || !grade) {
-      return NextResponse.json({ error: 'Title and grade are required' }, { status: 400 })
+      return NextResponse.json({ error: "Title and grade are required" }, { status: 400 });
     }
-
-    /* (25-ب1) إعدادات الامتحان الجديدة:
-       - showResult: إظهار الإجابات/النتيجة للطالب بعد التسليم (افتراضي مغطّأ)
-       - timeLimitMin: مؤقت بالدقائق — 0 أو فاضي = بلا وقت
-       - scheduledAt: موعد ظهور للطلاب (ISO string أو null = يظهر فورًا) */
-    var scheduledDate: Date | null = null
+    var scheduledDate = null;
     if (scheduledAt) {
       try {
-        var d = new Date(String(scheduledAt))
-        if (!isNaN(d.getTime())) scheduledDate = d
-      } catch (e) {}
+        var d = new Date(String(scheduledAt));
+        if (!isNaN(d.getTime())) scheduledDate = d;
+      } catch (e) {
+      }
     }
-    var timeLimit = parseInt(String(timeLimitMin === undefined || timeLimitMin === null || timeLimitMin === '' ? '0' : timeLimitMin), 10)
-    if (isNaN(timeLimit) || timeLimit < 0) timeLimit = 0
-
-    /* (2026-و115) نهاية المدة (ISO string أو null = بدون نهاية) */
-    var endsDate: Date | null = null
+    var timeLimit = parseInt(String(timeLimitMin === void 0 || timeLimitMin === null || timeLimitMin === "" ? "0" : timeLimitMin), 10);
+    if (isNaN(timeLimit) || timeLimit < 0) timeLimit = 0;
+    var endsDate = null;
     if (endsAt) {
       try {
-        var ed115 = new Date(String(endsAt))
-        if (!isNaN(ed115.getTime())) endsDate = ed115
-      } catch (e) {}
+        var ed115 = new Date(String(endsAt));
+        if (!isNaN(ed115.getTime())) endsDate = ed115;
+      } catch (e) {
+      }
     }
-
-    /* (2026-و26) استهداف الطلاب: array ids → JSON string (فاضي = الكل) */
-    var targetIds = normalizeTargetIds(targetStudentIds)
-    if (targetIds === undefined) targetIds = '[]'
-    /* (2026-و29) استهداف المجموعات — نفس التطبيع بالظبط */
-    var targetGids = normalizeTargetIds(targetGroupIds)
-    if (targetGids === undefined) targetGids = '[]'
-
-    const exam = await safeWrite(function () {
+    var targetIds = normalizeTargetIds(targetStudentIds);
+    if (targetIds === void 0) targetIds = "[]";
+    var targetGids = normalizeTargetIds(targetGroupIds);
+    if (targetGids === void 0) targetGids = "[]";
+    const exam = await safeWrite(function() {
       return db.exam.create({
         data: {
           title,
-          content: content || '',
+          content: content || "",
           /* (S-4a — توحيد الصفوف) الكتابة دايمًا بالاسم المعتمد الكامل */
           grade: storeGrade(grade),
-          filePath: filePath || '',
-          fileType: fileType || '',
-          answerKeyPath: answerKeyPath || '',
-          answerKeyType: answerKeyType || '',
-          thumbnail: thumbnail || '',
-          questions: questions || '',
-          models: models || '',
-          modelMode: modelMode === 'fixed' ? 'fixed' : 'random',
-          fixedModel: (modelMode === 'fixed' && fixedModel) ? String(fixedModel) : '',
+          filePath: filePath || "",
+          fileType: fileType || "",
+          answerKeyPath: answerKeyPath || "",
+          answerKeyType: answerKeyType || "",
+          thumbnail: thumbnail || "",
+          questions: questions || "",
+          models: models || "",
+          modelMode: modelMode === "fixed" ? "fixed" : "random",
+          fixedModel: modelMode === "fixed" && fixedModel ? String(fixedModel) : "",
           passScore: passScore ? parseFloat(passScore) : 50,
-          showResult: showResult === true || showResult === 'true' || showResult === 1,
+          showResult: showResult === true || showResult === "true" || showResult === 1,
           timeLimitMin: timeLimit,
           scheduledAt: scheduledDate,
           endsAt: endsDate,
           targetStudentIds: targetIds,
-          targetGroupIds: targetGids,
-        },
-      })
-    })
-
-    /* (و44) إشعار للطلاب المستهدفين: امتحان جديد */
-    var assignIds: string[] = []
+          targetGroupIds: targetGids
+        }
+      });
+    });
+    var assignIds = [];
     try {
-      var nIds: string[] = []
-      try { var tp = JSON.parse(targetIds); if (Array.isArray(tp)) nIds = tp.filter(Boolean) } catch (e) {}
-      assignIds = nIds.slice()
-      /* (و45) await — الإشعار بيتكتب قبل الرد */
-        try { await notifyStudents({ studentIds: nIds, grade: storeGrade(String(grade || '')), type: 'exam', title: '📝 امتحان جديد: ' + String(title), body: 'دخل من تاب الامتحانات وحل دلوقتي' }) } catch (nE) {}
-          /* (2026-محتوى) إشعار ولي الأمر بالامتحان الجديد — زي منصة مستر شريف */
-          try { await notifyParentsOfNewContent({ studentIds: nIds, grade: String(grade || ''), kind: 'exam', title: String(title), body: 'اتبعت امتحان جديد — تابع مع ابني/بنتي من شاشة ولي الأمر' }) } catch (npE) {}
-    } catch (nE) {}
-
-    /* (Z-30) إشعار أولياء الأمور بالإسناد الجديد — طلب المستر: «يجي رسالة
-       لولي الأمر إن ابنه عليه امتحان» — fire-and-forget جوه after() */
-    var exGrade = String(grade || '')
-    var exTitle = String(title || '')
-    after(async function () {
+      var nIds = [];
       try {
-        var ids = assignIds.slice()
+        var tp = JSON.parse(targetIds);
+        if (Array.isArray(tp)) nIds = tp.filter(Boolean);
+      } catch (e) {
+      }
+      assignIds = nIds.slice();
+      try {
+        await notifyStudents({ studentIds: nIds, grade: storeGrade(String(grade || "")), type: "exam", title: "📝 امتحان جديد: " + String(title), body: "دخل من تاب الامتحانات وحل دلوقتي" });
+      } catch (nE) {
+      }
+      try {
+        await notifyParentsOfNewContent({ studentIds: nIds, grade: String(grade || ""), kind: "exam", title: String(title), body: "اتبعت امتحان جديد — تابع مع ابني/بنتي من شاشة ولي الأمر" });
+      } catch (npE) {
+      }
+    } catch (nE) {
+    }
+    var exGrade = String(grade || "");
+    var exTitle = String(title || "");
+    after(async function() {
+      try {
+        var ids = assignIds.slice();
         if (!ids.length && exGrade) {
           try {
-            var gRows: any = await db.$queryRawUnsafe("SELECT id FROM Student WHERE status IN ('approved','paid') AND grade = ?", exGrade)
-            ids = (gRows || []).map(function (r: any) { return String(r.id) })
-          } catch (eG) {}
+            var gRows = await db.$queryRawUnsafe("SELECT id FROM Student WHERE status IN ('approved','paid') AND grade = ?", exGrade);
+            ids = (gRows || []).map(function(r) {
+              return String(r.id);
+            });
+          } catch (eG) {
+          }
         }
         for (var pi = 0; pi < ids.length; pi++) {
-          await notifyParentsOfAssignment({ studentId: ids[pi], kind: 'exam', title: exTitle })
+          await notifyParentsOfAssignment({ studentId: ids[pi], kind: "exam", title: exTitle });
         }
-      } catch (eA) { console.error('[exams] parent assignment notify failed (ignored):', eA) }
-    })
-
-    return NextResponse.json({ message: 'Exam added', exam }, { status: 201 })
-  } catch (error: any) {
-    console.error('Exam create error:', error)
-    return NextResponse.json({ error: 'Server error: ' + (error.message || String(error)) }, { status: 500 })
+      } catch (eA) {
+        console.error("[exams] parent assignment notify failed (ignored):", eA);
+      }
+    });
+    return NextResponse.json({ message: "Exam added", exam }, { status: 201 });
+  } catch (error) {
+    console.error("Exam create error:", error);
+    return NextResponse.json({ error: "Server error: " + (error.message || String(error)) }, { status: 500 });
   }
 }

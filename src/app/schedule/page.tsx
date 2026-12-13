@@ -1,175 +1,134 @@
-'use client'
-
-import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
-import { useAppStore } from '@/stores/app-store'
-import { useEffect, useState } from 'react'
-import { CalendarClock, Clock, GraduationCap, ArrowRight, BookOpen, Loader2, ChevronDown } from 'lucide-react'
-/* (و64) زراير الثيم + اللغة الموحدة في كل المنصة */
-import { PlatformToggles } from '@/components/platform-toggles'
-/* (و72) ترجمة نصوص الصفحة حسب لغة الزائر */
-import { useLangStore, pickConfig } from '@/lib/i18n'
-import Link from 'next/link'
-
-interface ScheduleSlot {
-  time: string
-  grade: string
+"use client";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { useAppStore } from "@/stores/app-store";
+import { useEffect, useState } from "react";
+import { CalendarClock, Clock, GraduationCap, ArrowRight, BookOpen, Loader2, ChevronDown } from "lucide-react";
+import { PlatformToggles } from "@/components/platform-toggles";
+import { useLangStore, pickConfig } from "@/lib/i18n";
+import Link from "next/link";
+const DEFAULT_SCHEDULE = [
+  {
+    day: "السبت",
+    slots: [
+      { time: "10:00 صباحًا", grade: "الصف السادس الابتدائي" },
+      { time: "12:00 ظهرًا", grade: "تالتة إعدادي" }
+    ]
+  },
+  {
+    day: "الأحد",
+    slots: [
+      { time: "2:00 ظهرًا", grade: "الصف السادس الابتدائي" }
+    ]
+  },
+  {
+    day: "الإثنين",
+    slots: [
+      { time: "2:00 ظهرًا", grade: "تالتة إعدادي" }
+    ]
+  },
+  {
+    day: "الثلاثاء",
+    slots: [
+      { time: "2:00 ظهرًا", grade: "الصف السادس الابتدائي" },
+      { time: "3:30 عصرًا", grade: "تالتة إعدادي" }
+    ]
+  },
+  {
+    day: "الأربعاء",
+    slots: [
+      { time: "2:00 ظهرًا", grade: "أولى إعدادي" },
+      { time: "4:00 عصرًا", grade: "تانية إعدادي" }
+    ]
+  },
+  {
+    day: "الخميس",
+    slots: [
+      { time: "2:00 ظهرًا", grade: "تانية إعدادي" },
+      { time: "4:00 عصرًا", grade: "أولى إعدادي" },
+      { time: "5:30 مساءً", grade: "أولى بكالوريا" }
+    ]
+  }
+];
+const DAY_COLORS = {
+  "السبت": "from-amber-500 to-orange-500",
+  "الأحد": "from-rose-500 to-pink-500",
+  "الإثنين": "from-blue-500 to-cyan-500",
+  "الثلاثاء": "from-emerald-500 to-teal-500",
+  "الأربعاء": "from-violet-500 to-purple-500",
+  "الخميس": "from-fuchsia-500 to-pink-500"
+};
+function slotCountLabel(count) {
+  if (count === 1) return "حصة واحدة";
+  if (count === 2) return "حصتين";
+  if (count >= 3 && count <= 10) return count + " حصص";
+  return count + " حصة";
 }
-
-interface DaySchedule {
-  day: string
-  slots: ScheduleSlot[]
+function isPrivateGrade(grade) {
+  const g = String(grade || "").toLowerCase();
+  return g.indexOf("برايفت") >= 0 || g.indexOf("بريفت") >= 0 || g.indexOf("private") >= 0;
 }
-
-// Default schedule - editable from admin via siteConfig.schedule_data (JSON)
-const DEFAULT_SCHEDULE: DaySchedule[] = [
-  {
-    day: 'السبت',
-    slots: [
-      { time: '10:00 صباحًا', grade: 'الصف السادس الابتدائي' },
-      { time: '12:00 ظهرًا', grade: 'تالتة إعدادي' },
-    ],
-  },
-  {
-    day: 'الأحد',
-    slots: [
-      { time: '2:00 ظهرًا', grade: 'الصف السادس الابتدائي' },
-    ],
-  },
-  {
-    day: 'الإثنين',
-    slots: [
-      { time: '2:00 ظهرًا', grade: 'تالتة إعدادي' },
-    ],
-  },
-  {
-    day: 'الثلاثاء',
-    slots: [
-      { time: '2:00 ظهرًا', grade: 'الصف السادس الابتدائي' },
-      { time: '3:30 عصرًا', grade: 'تالتة إعدادي' },
-    ],
-  },
-  {
-    day: 'الأربعاء',
-    slots: [
-      { time: '2:00 ظهرًا', grade: 'أولى إعدادي' },
-      { time: '4:00 عصرًا', grade: 'تانية إعدادي' },
-    ],
-  },
-  {
-    day: 'الخميس',
-    slots: [
-      { time: '2:00 ظهرًا', grade: 'تانية إعدادي' },
-      { time: '4:00 عصرًا', grade: 'أولى إعدادي' },
-      { time: '5:30 مساءً', grade: 'أولى بكالوريا' },
-    ],
-  },
-]
-
-const DAY_COLORS: Record<string, string> = {
-  'السبت': 'from-amber-500 to-orange-500',
-  'الأحد': 'from-rose-500 to-pink-500',
-  'الإثنين': 'from-blue-500 to-cyan-500',
-  'الثلاثاء': 'from-emerald-500 to-teal-500',
-  'الأربعاء': 'from-violet-500 to-purple-500',
-  'الخميس': 'from-fuchsia-500 to-pink-500',
-}
-
-// Arabic pluralization for "حصة"
-function slotCountLabel(count: number): string {
-  if (count === 1) return 'حصة واحدة'
-  if (count === 2) return 'حصتين'
-  if (count >= 3 && count <= 10) return count + ' حصص'
-  return count + ' حصة'
-}
-
-/* (2026-ص4-ب) كشف الحصص البرايفت — المستر بيكتب «برايفت» جنب اسم الصف في اللوحة.
-   بطلب المستر: «تشيل كل الحصص اللي مكتوب جنبها برايفت… تعمل لي حاجة تحت زي الكلمة
-   كده صغيرة شوية مكتوب حصص برايفت بس في الآخر خالص بحيث إنها ما تبانش قوي» —
-   فصل عرض بس: المواعيد نفسها ما بتتلمسش خالص */
-function isPrivateGrade(grade: string): boolean {
-  const g = String(grade || '').toLowerCase()
-  return g.indexOf('برايفت') >= 0 || g.indexOf('بريفت') >= 0 || g.indexOf('private') >= 0
-}
-
 export default function SchedulePage() {
-  const { siteConfig, setSiteConfig, configLoaded } = useAppStore()
-  const [loading, setLoading] = useState(true)
-  /* (2026-ص4-ب) إظهار/إخفاء قسم الحصص البرايفت — مقفول بالافتراضي */
-  const [showPrivate, setShowPrivate] = useState(false)
-  /* (و72) لغة الزائر */
-  var lang = useLangStore(function (s) { return s.lang })
-
+  const { siteConfig, setSiteConfig, configLoaded } = useAppStore();
+  const [loading, setLoading] = useState(true);
+  const [showPrivate, setShowPrivate] = useState(false);
+  var lang = useLangStore(function(s) {
+    return s.lang;
+  });
   useEffect(() => {
     if (!configLoaded) {
-      fetch('/api/config')
-        .then((r) => r.json())
-        .then((data) => {
-          setSiteConfig(data)
-          useAppStore.getState().setConfigLoaded(true)
-        })
-        .catch(() => {})
-        .finally(() => setLoading(false))
+      fetch("/api/config").then((r) => r.json()).then((data) => {
+        setSiteConfig(data);
+        useAppStore.getState().setConfigLoaded(true);
+      }).catch(() => {
+      }).finally(() => setLoading(false));
     } else {
-      setLoading(false)
+      setLoading(false);
     }
-  }, [configLoaded, setSiteConfig])
-
-  // Parse schedule from siteConfig.schedule_data (JSON string) or use default
-  let schedule: DaySchedule[] = DEFAULT_SCHEDULE
-  /* (و72) النصوص حسب اللغة — عربي بقرا المفتاح الأساسي، إنجليزي بقرا *_en */
-  let scheduleTitle = pickConfig(siteConfig, 'schedule_title', lang, 'مواعيد السنتر', 'Center Schedule')
-  let scheduleSubtitle = pickConfig(siteConfig, 'schedule_subtitle', lang, 'جدول مواعيد الحصص الأسبوعية لكل الصفوف الدراسية — اختر اليوم المناسب لك وتابع موعد حصتك', 'Weekly class schedule for all grades — pick the day that suits you and catch your class on time')
-  let scheduleBadge = pickConfig(siteConfig, 'schedule_badge', lang, 'جدول الحصص الأسبوعي', 'Weekly Class Schedule')
-  let scheduleFooterNote = 'جميع المواعيد بتوقيت القاهرة. لو عندك أي استفسار عن موعد حصتك تواصل معنا عبر واتساب.'
-  let brandName = 'Math Genius — Mr.Wael Khodair'
-
+  }, [configLoaded, setSiteConfig]);
+  let schedule = DEFAULT_SCHEDULE;
+  let scheduleTitle = pickConfig(siteConfig, "schedule_title", lang, "مواعيد السنتر", "Center Schedule");
+  let scheduleSubtitle = pickConfig(siteConfig, "schedule_subtitle", lang, "جدول مواعيد الحصص الأسبوعية لكل الصفوف الدراسية — اختر اليوم المناسب لك وتابع موعد حصتك", "Weekly class schedule for all grades — pick the day that suits you and catch your class on time");
+  let scheduleBadge = pickConfig(siteConfig, "schedule_badge", lang, "جدول الحصص الأسبوعي", "Weekly Class Schedule");
+  let scheduleFooterNote = "جميع المواعيد بتوقيت القاهرة. لو عندك أي استفسار عن موعد حصتك تواصل معنا عبر واتساب.";
+  let brandName = "Math Genius — Mr.Wael Khodair";
   try {
     if (siteConfig.schedule_data) {
-      const parsed = JSON.parse(siteConfig.schedule_data)
+      const parsed = JSON.parse(siteConfig.schedule_data);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        schedule = parsed
+        schedule = parsed;
       }
     }
-    if (siteConfig.schedule_title) scheduleTitle = siteConfig.schedule_title
-    if (siteConfig.schedule_subtitle) scheduleSubtitle = siteConfig.schedule_subtitle
-    if (siteConfig.schedule_badge) scheduleBadge = siteConfig.schedule_badge
-    /* (و72) الإنجليزي: لو الأدمن كاتب النسخ الإنجليزية نستخدمها */
-    if (lang === 'en') {
-      if (siteConfig.schedule_title_en) scheduleTitle = siteConfig.schedule_title_en
-      if (siteConfig.schedule_subtitle_en) scheduleSubtitle = siteConfig.schedule_subtitle_en
-      if (siteConfig.schedule_badge_en) scheduleBadge = siteConfig.schedule_badge_en
+    if (siteConfig.schedule_title) scheduleTitle = siteConfig.schedule_title;
+    if (siteConfig.schedule_subtitle) scheduleSubtitle = siteConfig.schedule_subtitle;
+    if (siteConfig.schedule_badge) scheduleBadge = siteConfig.schedule_badge;
+    if (lang === "en") {
+      if (siteConfig.schedule_title_en) scheduleTitle = siteConfig.schedule_title_en;
+      if (siteConfig.schedule_subtitle_en) scheduleSubtitle = siteConfig.schedule_subtitle_en;
+      if (siteConfig.schedule_badge_en) scheduleBadge = siteConfig.schedule_badge_en;
     }
-    if (siteConfig.schedule_footer_note) scheduleFooterNote = siteConfig.schedule_footer_note
-    if (siteConfig.schedule_brand) brandName = siteConfig.schedule_brand
+    if (siteConfig.schedule_footer_note) scheduleFooterNote = siteConfig.schedule_footer_note;
+    if (siteConfig.schedule_brand) brandName = siteConfig.schedule_brand;
   } catch (e) {
-    // keep defaults
   }
-
-  /* (2026-ص4-ب) فصل الحصص البرايفت عن الجدول الرئيسي — نفس البيانات حرفيًا
-     (فصل عرض بس: اليوم اللي كل حصصه برايفت بيختفي من الجدول الرئيسي وبيظهر
-     كله جوه قسم «حصص برايفت»، واليوم اللي فيه خليط بيتعرض العادي من غير حصص البرايفت) */
-  const mainSchedule: DaySchedule[] = []
-  const privateSchedule: DaySchedule[] = []
+  const mainSchedule = [];
+  const privateSchedule = [];
   for (let di = 0; di < schedule.length; di++) {
-    const d = schedule[di]
-    const normalSlots = d.slots.filter((s) => !isPrivateGrade(s.grade))
-    const privateSlots = d.slots.filter((s) => isPrivateGrade(s.grade))
-    if (normalSlots.length > 0) mainSchedule.push({ day: d.day, slots: normalSlots })
-    if (privateSlots.length > 0) privateSchedule.push({ day: d.day, slots: privateSlots })
+    const d = schedule[di];
+    const normalSlots = d.slots.filter((s) => !isPrivateGrade(s.grade));
+    const privateSlots = d.slots.filter((s) => isPrivateGrade(s.grade));
+    if (normalSlots.length > 0) mainSchedule.push({ day: d.day, slots: normalSlots });
+    if (privateSlots.length > 0) privateSchedule.push({ day: d.day, slots: privateSlots });
   }
-
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background" dir="rtl">
+    return <div className="min-h-screen flex items-center justify-center bg-background" dir="rtl">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    )
+      </div>;
   }
-
-  return (
-    <div className="min-h-screen bg-background" dir="rtl">
-      {/* Header */}
+  return <div className="min-h-screen bg-background" dir="rtl">
+      {
+    /* Header */
+  }
       <header className="border-b bg-card/50 backdrop-blur-sm sticky top-0 z-10">
         <div className="mx-auto max-w-5xl px-4 sm:px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -184,7 +143,9 @@ export default function SchedulePage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {/* (و64) الإضاءة الليلية/النهارية + تبديل اللغة — في كل المنصة */}
+            {
+    /* (و64) الإضاءة الليلية/النهارية + تبديل اللغة — في كل المنصة */
+  }
             <PlatformToggles />
             <Link href="/">
               <Button variant="outline" size="sm" className="min-h-[44px]">
@@ -197,7 +158,9 @@ export default function SchedulePage() {
       </header>
 
       <main className="mx-auto max-w-5xl px-4 sm:px-6 py-8 sm:py-12">
-        {/* Title */}
+        {
+    /* Title */
+  }
         <div className="text-center mb-10">
           <div className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-4 py-1.5 text-xs font-medium text-primary mb-4">
             <CalendarClock className="h-3.5 w-3.5" />
@@ -211,17 +174,20 @@ export default function SchedulePage() {
           </p>
         </div>
 
-        {/* Schedule Grid — الرئيسي من غير الحصص البرايفت (2026-ص4-ب) */}
+        {
+    /* Schedule Grid — الرئيسي من غير الحصص البرايفت (2026-ص4-ب) */
+  }
         <div className="grid gap-5 md:grid-cols-2">
           {mainSchedule.map((daySchedule, dayIdx) => {
-            const gradient = DAY_COLORS[daySchedule.day] || 'from-primary to-primary'
-            const count = daySchedule.slots.length
-            return (
-              <Card
-                key={dayIdx}
-                className="overflow-hidden border-border/50 hover:shadow-lg transition-shadow"
-              >
-                {/* Day header with gradient */}
+    const gradient = DAY_COLORS[daySchedule.day] || "from-primary to-primary";
+    const count = daySchedule.slots.length;
+    return <Card
+      key={dayIdx}
+      className="overflow-hidden border-border/50 hover:shadow-lg transition-shadow"
+    >
+                {
+      /* Day header with gradient */
+    }
                 <div className={`bg-gradient-to-l ${gradient} px-5 py-3 flex items-center justify-between`}>
                   <h3 className="text-white font-bold text-lg">
                     {daySchedule.day}
@@ -231,15 +197,18 @@ export default function SchedulePage() {
                   </span>
                 </div>
 
-                {/* Slots */}
+                {
+      /* Slots */
+    }
                 <CardContent className="p-0">
                   <div className="divide-y divide-border/40">
-                    {daySchedule.slots.map((slot, idx) => (
-                      <div
-                        key={idx}
-                        className="flex items-center gap-4 px-5 py-4 hover:bg-muted/40 transition-colors"
-                      >
-                        {/* Time */}
+                    {daySchedule.slots.map((slot, idx) => <div
+      key={idx}
+      className="flex items-center gap-4 px-5 py-4 hover:bg-muted/40 transition-colors"
+    >
+                        {
+      /* Time */
+    }
                         <div className="flex items-center gap-2 shrink-0 min-w-[110px]">
                           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10">
                             <Clock className="h-4 w-4 text-primary" />
@@ -249,26 +218,30 @@ export default function SchedulePage() {
                           </span>
                         </div>
 
-                        {/* Divider */}
+                        {
+      /* Divider */
+    }
                         <div className="h-8 w-px bg-border/50" />
 
-                        {/* Grade */}
+                        {
+      /* Grade */
+    }
                         <div className="flex items-center gap-2 flex-1">
                           <GraduationCap className="h-4 w-4 text-muted-foreground shrink-0" />
                           <span className="text-sm font-medium text-foreground">
                             {slot.grade}
                           </span>
                         </div>
-                      </div>
-                    ))}
+                      </div>)}
                   </div>
                 </CardContent>
-              </Card>
-            )
-          })}
+              </Card>;
+  })}
         </div>
 
-        {/* Footer note */}
+        {
+    /* Footer note */
+  }
         <div className="mt-10 text-center">
           <div className="inline-flex items-center gap-2 rounded-xl bg-muted/50 border border-border/40 px-5 py-3 max-w-2xl">
             <BookOpen className="h-4 w-4 text-primary shrink-0" />
@@ -278,38 +251,38 @@ export default function SchedulePage() {
           </div>
         </div>
 
-        {/* (2026-ص4-ب) «حصص برايفت» — كلمة صغيرة في الآخر خالص ما بتبانش قوي،
-           اللي يدوس عليها بيلاقي كل الحصص البرايفت بمواعيدها بالأيام بالمراحل
-           بتاعتها زي ما المستر حاططها بالظبط — والمواعيد نفسها ما بتتلمسش */}
-        {privateSchedule.length > 0 && (
-          <div className="mt-4 text-center">
+        {
+    /* (2026-ص4-ب) «حصص برايفت» — كلمة صغيرة في الآخر خالص ما بتبانش قوي،
+      اللي يدوس عليها بيلاقي كل الحصص البرايفت بمواعيدها بالأيام بالمراحل
+      بتاعتها زي ما المستر حاططها بالظبط — والمواعيد نفسها ما بتتلمسش */
+  }
+        {privateSchedule.length > 0 && <div className="mt-4 text-center">
             <button
-              type="button"
-              onClick={() => setShowPrivate(!showPrivate)}
-              aria-expanded={showPrivate}
-              className="inline-flex items-center gap-1 min-h-[44px] px-3 text-xs text-muted-foreground/60 hover:text-muted-foreground underline underline-offset-2 decoration-muted-foreground/30 transition-colors cursor-pointer"
-            >
+    type="button"
+    onClick={() => setShowPrivate(!showPrivate)}
+    aria-expanded={showPrivate}
+    className="inline-flex items-center gap-1 min-h-[44px] px-3 text-xs text-muted-foreground/60 hover:text-muted-foreground underline underline-offset-2 decoration-muted-foreground/30 transition-colors cursor-pointer"
+  >
               حصص برايفت
-              <ChevronDown className={'h-3 w-3 transition-transform' + (showPrivate ? ' rotate-180' : '')} />
+              <ChevronDown className={"h-3 w-3 transition-transform" + (showPrivate ? " rotate-180" : "")} />
             </button>
-          </div>
-        )}
+          </div>}
 
-        {/* (2026-ص4-ب) قسم الحصص البرايفت — بيفتح لما تدوس على الكلمة تحت خالص */}
-        {showPrivate && privateSchedule.length > 0 && (
-          <section className="mt-3" aria-label="الحصص البرايفت">
+        {
+    /* (2026-ص4-ب) قسم الحصص البرايفت — بيفتح لما تدوس على الكلمة تحت خالص */
+  }
+        {showPrivate && privateSchedule.length > 0 && <section className="mt-3" aria-label="الحصص البرايفت">
             <p className="text-center text-[11px] text-muted-foreground mb-4">
               الحصص البرايفت — مواعيدها بالأيام والمراحل
             </p>
             <div className="grid gap-5 md:grid-cols-2">
               {privateSchedule.map((daySchedule, dayIdx) => {
-                const gradient = DAY_COLORS[daySchedule.day] || 'from-primary to-primary'
-                const count = daySchedule.slots.length
-                return (
-                  <Card
-                    key={'p-' + dayIdx}
-                    className="overflow-hidden border-border/50 hover:shadow-lg transition-shadow"
-                  >
+    const gradient = DAY_COLORS[daySchedule.day] || "from-primary to-primary";
+    const count = daySchedule.slots.length;
+    return <Card
+      key={"p-" + dayIdx}
+      className="overflow-hidden border-border/50 hover:shadow-lg transition-shadow"
+    >
                     <div className={`bg-gradient-to-l ${gradient} px-5 py-3 flex items-center justify-between`}>
                       <h3 className="text-white font-bold text-lg">
                         {daySchedule.day}
@@ -320,11 +293,10 @@ export default function SchedulePage() {
                     </div>
                     <CardContent className="p-0">
                       <div className="divide-y divide-border/40">
-                        {daySchedule.slots.map((slot, idx) => (
-                          <div
-                            key={idx}
-                            className="flex items-center gap-4 px-5 py-4 hover:bg-muted/40 transition-colors"
-                          >
+                        {daySchedule.slots.map((slot, idx) => <div
+      key={idx}
+      className="flex items-center gap-4 px-5 py-4 hover:bg-muted/40 transition-colors"
+    >
                             <div className="flex items-center gap-2 shrink-0 min-w-[110px]">
                               <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10">
                                 <Clock className="h-4 w-4 text-primary" />
@@ -340,17 +312,13 @@ export default function SchedulePage() {
                                 {slot.grade}
                               </span>
                             </div>
-                          </div>
-                        ))}
+                          </div>)}
                       </div>
                     </CardContent>
-                  </Card>
-                )
-              })}
+                  </Card>;
+  })}
             </div>
-          </section>
-        )}
+          </section>}
       </main>
-    </div>
-  )
+    </div>;
 }

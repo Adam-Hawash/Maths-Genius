@@ -1,37 +1,27 @@
-import { NextRequest, NextResponse } from "next/server";
-/* (S-4a — توحيد الصفوف) المرجع الموحد */
-import { storeGrade } from '@/lib/grade-names'
+import { NextResponse } from "next/server";
+import { storeGrade } from "@/lib/grade-names";
 import { db } from "@/lib/db";
-
 export const dynamic = "force-dynamic";
-
-export async function POST(req: NextRequest) {
+export async function POST(req) {
   try {
     const body = await req.json().catch(() => ({}));
     const { name, phone, password, grade, parentName, parentPhone } = body;
-
     if (!name || !phone || !password) {
       return NextResponse.json(
         { error: "الرجاء إدخال الاسم، رقم الهاتف، وكلمة المرور" },
         { status: 400 }
       );
     }
-
     const cleanPhone = String(phone).trim();
-
-    // التحقق هل رقم الهاتف مسجل مسبقاً
     const existing = await db.student.findUnique({
-      where: { phone: cleanPhone },
+      where: { phone: cleanPhone }
     });
-
     if (existing) {
       return NextResponse.json(
         { error: "رقم الهاتف مسجل مسبقاً، يمكنك تسجيل الدخول مباشرة" },
         { status: 400 }
       );
     }
-
-    // إنشاء حساب الطالب بنجاح
     const student = await db.student.create({
       data: {
         name: String(name).trim(),
@@ -44,10 +34,9 @@ export async function POST(req: NextRequest) {
         status: "active",
         isPaidAccess: false,
         loginCount: 1,
-        lastLogin: new Date(),
-      },
+        lastLogin: /* @__PURE__ */ new Date()
+      }
     });
-
     return NextResponse.json({
       success: true,
       student: {
@@ -56,10 +45,10 @@ export async function POST(req: NextRequest) {
         phone: student.phone,
         grade: student.grade,
         status: student.status,
-        isPaidAccess: student.isPaidAccess,
-      },
+        isPaidAccess: student.isPaidAccess
+      }
     });
-  } catch (error: any) {
+  } catch (error) {
     return NextResponse.json(
       { error: error.message || "حدث خطأ أثناء إنشاء الحساب" },
       { status: 500 }

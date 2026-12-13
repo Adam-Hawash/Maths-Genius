@@ -12,3 +12,5 @@ dev.log
 *.log
 tool-results/
 tool-results/
+scripts/mg-admin-test.sh
+scripts/seed-mg1-test.ts

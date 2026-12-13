@@ -1,43 +1,34 @@
-
-import { NextResponse } from 'next/server'
-import { Resend } from 'resend'
-import { verifyAdminRequest, getSessionSecret } from '@/lib/admin-session'
-
-export async function POST(request: Request) {
+import { NextResponse } from "next/server";
+import { Resend } from "resend";
+import { verifyAdminRequest, getSessionSecret } from "@/lib/admin-session";
+export async function POST(request) {
   try {
-    const body = await request.json()
-    /* (وN8-مج) للأدمن المسجل فقط + نداء داخلي موثّع من السيرفر نفسه
-       (تسجيل طالب جديد بيبعت إشعار للأدمن من راوت التسجيل بـ internalKey
-       = سر جلسات الأدمن نفسه — مش موجود في المتصفح أبدًا) */
-    var admGate = await verifyAdminRequest()
-    var internalOk = false
-    if (!admGate && body && typeof body.internalKey === 'string' && body.internalKey.length >= 16) {
+    const body = await request.json();
+    var admGate = await verifyAdminRequest();
+    var internalOk = false;
+    if (!admGate && body && typeof body.internalKey === "string" && body.internalKey.length >= 16) {
       try {
-        var _sessSecret = await getSessionSecret()
-        internalOk = body.internalKey === _sessSecret
-      } catch (eS) {}
+        var _sessSecret = await getSessionSecret();
+        internalOk = body.internalKey === _sessSecret;
+      } catch (eS) {
+      }
     }
     if (!admGate && !internalOk) {
-      return NextResponse.json({ error: 'غير مصرح' }, { status: 401 })
+      return NextResponse.json({ error: "غير مصرح" }, { status: 401 });
     }
-    const { studentName, studentPhone, studentGrade, parentName, parentPhone } = body
-
-    const resendApiKey = process.env.RESEND_API_KEY
-    const adminEmail = process.env.ADMIN_EMAIL || 'adam7awash@gmail.com'
-
+    const { studentName, studentPhone, studentGrade, parentName, parentPhone } = body;
+    const resendApiKey = process.env.RESEND_API_KEY;
+    const adminEmail = process.env.ADMIN_EMAIL || "adam7awash@gmail.com";
     if (!resendApiKey) {
-      console.log('RESEND_API_KEY not set — skipping admin notification email')
-      return NextResponse.json({ message: 'Skipped (no API key)' })
+      console.log("RESEND_API_KEY not set — skipping admin notification email");
+      return NextResponse.json({ message: "Skipped (no API key)" });
     }
-
-    const resend = new Resend(resendApiKey)
-
+    const resend = new Resend(resendApiKey);
     const parentInfo = parentName ? `
               <p style="margin: 8px 0;"><strong>اسم ولي الأمر:</strong> ${parentName}</p>
-              <p style="margin: 8px 0;"><strong>هاتف ولي الأمر:</strong> ${parentPhone || '—'}</p>` : ''
-
+              <p style="margin: 8px 0;"><strong>هاتف ولي الأمر:</strong> ${parentPhone || "—"}</p>` : "";
     await resend.emails.send({
-      from: 'Math Genius <onboarding@resend.dev>',
+      from: "Math Genius <onboarding@resend.dev>",
       to: [adminEmail],
       subject: `طالب جديد مسجّل: ${studentName} — Math Genius`,
       html: `
@@ -54,12 +45,11 @@ export async function POST(request: Request) {
             <p style="color: #8C8577; font-size: 13px;">يرجى تسجيل الدخول للوحة التحكم لقبول أو رفض هذا الطلب.</p>
           </div>
         </div>
-      `,
-    })
-
-    return NextResponse.json({ message: 'Admin notified' })
+      `
+    });
+    return NextResponse.json({ message: "Admin notified" });
   } catch (error) {
-    console.error('Notify admin error:', error)
-    return NextResponse.json({ error: 'Failed to notify admin' }, { status: 500 })
+    console.error("Notify admin error:", error);
+    return NextResponse.json({ error: "Failed to notify admin" }, { status: 500 });
   }
 }
