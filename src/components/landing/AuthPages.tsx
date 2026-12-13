@@ -36,7 +36,6 @@ function ComplaintsLink() {
     </Link>;
 }
 var ADMIN_PHONE = "11111111111";
-var ADMIN_PASSWORD = "'***REMOVED***'";
 function DeviceWarningBanner({ mode }) {
   return <div className="mb-5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex items-start gap-2.5" role="alert">
       <AlertTriangle className="h-4.5 w-4.5 text-amber-500 shrink-0 mt-0.5" />
@@ -113,6 +112,8 @@ export function LoginView() {
   var setCurrentStudent = store.setCurrentStudent;
   var setCurrentParent = store.setCurrentParent;
   var setShowAdminLogin = store.setShowAdminLogin;
+  var setCurrentAdmin = store.setCurrentAdmin;
+  var setAdminLoggedIn = store.setAdminLoggedIn;
   var phoneState = useState("");
   var studentPhone = phoneState[0];
   var setStudentPhone = phoneState[1];
@@ -140,15 +141,34 @@ export function LoginView() {
       return;
     }
     setDeviceBlockMsg("");
-    var squashPw = function(v) {
-      return String(v || "").replace(/\s+/g, "");
-    };
-    if (studentPhone.trim() === ADMIN_PHONE && squashPw(studentPassword) === squashPw(ADMIN_PASSWORD)) {
-      toast.success("جاري تحويلك إلى لوحة تحكم المشرف...");
-      setStudentPhone("");
-      setStudentPassword("");
-      setShowAdminLogin(true);
-      setView("landing");
+    if (studentPhone.trim() === ADMIN_PHONE) {
+      setStudentLoading(true);
+      try {
+        var gRes = await fetch("/api/auth/admin-gate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phone: studentPhone.trim(), password: studentPassword })
+        });
+        var gData = await gRes.json().catch(function() {
+          return {};
+        });
+        if (gRes.ok && gData && gData.ok && gData.admin) {
+          setCurrentAdmin(gData.admin);
+          setAdminLoggedIn(true);
+          setShowAdminLogin(false);
+          setView("admin-dashboard");
+          toast.success("مرحباً بك في لوحة التحكم");
+          setStudentPhone("");
+          setStudentPassword("");
+        } else {
+          toast.error((gData && gData.error) || "الرقم أو كلمة المرور غلط", { duration: 8e3 });
+          setStudentPassword("");
+        }
+      } catch (eG) {
+        toast.error("تعذّر الاتصال بالخادم — حاول مرة أخرى");
+      } finally {
+        setStudentLoading(false);
+      }
       return;
     }
     setStudentLoading(true);

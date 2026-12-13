@@ -1,24 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 export const runtime = "nodejs";
-var STUDENT_TABLES = [
-  "payment",
-  "examResult",
-  "studentActivity",
-  "videoProgress",
-  "videoAccess",
-  "playTicket",
-  "complaint",
-  "notification",
-  "homeworkResult",
-  "assistantUse",
-  "battlePlayer",
-  "challengeEntry",
-  "flashcardScore",
-  "parentNotification",
-  "parentStudent",
-  "deviceMessage"
-];
 var strikeLog = {};
 var auditTableChecked = false;
 async function ensureAuditLog() {
@@ -121,46 +103,23 @@ export async function POST(request) {
       }
       return NextResponse.json({ ok: true, deleted: false, reason: "device-mismatch" });
     }
-    var dbAny = db;
-    for (var t = 0; t < STUDENT_TABLES.length; t++) {
-      try {
-        if (dbAny[STUDENT_TABLES[t]] && dbAny[STUDENT_TABLES[t]].deleteMany) {
-          await dbAny[STUDENT_TABLES[t]].deleteMany({ where: { studentId } });
-        }
-      } catch (e) {
-      }
-    }
-    try {
-      var parents = await dbAny.parent.findMany({ where: { studentId } });
-      for (var p = 0; p < parents.length; p++) {
-        var otherKids = 0;
-        try {
-          otherKids = await dbAny.parentStudent.count({ where: { parentId: parents[p].id } });
-        } catch (e) {
-          otherKids = 0;
-        }
-        try {
-          if (!otherKids) await dbAny.parent.delete({ where: { id: parents[p].id } });
-        } catch (e) {
-        }
-      }
-    } catch (e) {
-    }
-    try {
-      await db.student.delete({ where: { id: studentId } });
-    } catch (e) {
-    }
     try {
       await db.$executeRawUnsafe(
-        "INSERT INTO AuditLog (id, actor, actorId, action, target, ip, details, createdAt) VALUES (?, 'guard', ?, 'devtools_account_deleted', '', ?, ?, CURRENT_TIMESTAMP)",
+        "UPDATE Student SET status = 'banned', mustResetPassword = 1, updatedAt = CURRENT_TIMESTAMP WHERE id = ?",
+        studentId
+      );
+    } catch (e) {}
+    try {
+      await db.$executeRawUnsafe(
+        "INSERT INTO AuditLog (id, actor, actorId, action, target, ip, details, createdAt) VALUES (?, 'guard', ?, 'devtools_device_banned', '', ?, ?, CURRENT_TIMESTAMP)",
         require("node:crypto").randomBytes(16).toString("hex"),
         String(studentId).slice(0, 64),
         ip.slice(0, 60),
-        "deleted after second devtools strike, device matched".slice(0, 500)
+        "second devtools strike — account banned (reversible by admin), device black screen".slice(0, 500)
       );
     } catch (eA2) {
     }
-    return NextResponse.json({ ok: true, deleted: true });
+    return NextResponse.json({ ok: true, banned: true });
   } catch (error) {
     console.error("devtools-strike error:", error);
     return NextResponse.json({ ok: false, error: error.message || "Server error" }, { status: 200 });

@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { db, safeWrite } from "@/lib/db";
 import { ADMIN_COOKIE, createAdminToken, getSessionSecret } from "@/lib/admin-session";
+import bcrypt from "bcryptjs";
 export var maxDuration = 10;
 var failLog = {};
 var FAIL_WINDOW = 10 * 60 * 1e3;
@@ -93,11 +94,27 @@ export async function POST(request) {
     }
     if (!admin) return deny();
     var stored = String(admin.password || "");
-    var storedSq = squash(stored);
-    if (storedSq !== stored.replace(/\s+/g, "")) storedSq = storedSq;
-    if (cleanEmail !== squash(String(admin.email || "")) || squash(password) !== squash(stored)) {
+    var pwOk = false;
+    try {
+      if (/^\$2[aby]\$/.test(stored)) pwOk = bcrypt.compareSync(squash(password), stored);
+    } catch (eB) {
+      pwOk = false;
+    }
+    if (!pwOk && !/^\$2[aby]\$/.test(stored)) pwOk = squash(password) === squash(stored);
+    if (cleanEmail !== squash(String(admin.email || "")) || !pwOk) {
       return deny();
     }
+    try {
+      if (!/^\$2[aby]\$/.test(stored)) {
+        await safeWrite(function() {
+          return db.$executeRawUnsafe(
+            "UPDATE Admin SET password = ?, updatedAt = CURRENT_TIMESTAMP WHERE id = ?",
+            bcrypt.hashSync(squash(password), 10),
+            String(admin.id)
+          );
+        });
+      }
+    } catch (eH) {}
     var adminWithoutPassword = { id: admin.id, email: admin.email, name: admin.name, createdAt: admin.createdAt, updatedAt: admin.updatedAt };
     var secret = await getSessionSecret();
     var token = createAdminToken(String(admin.id), secret);

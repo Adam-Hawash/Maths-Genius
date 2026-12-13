@@ -221,6 +221,12 @@ export async function GET(request) {
             { status: 403 }
           );
         }
+        if (st === "banned") {
+          return NextResponse.json(
+            { students: [], deviceBlocked: false, banned: true, error: "⛔ اتقفل الحساب ده من المنصة — فتح أدوات المطوّر بعد التحذير. كلم المستر عشان يراجع الحالة وهو اللي يقدر يفتحه تاني" },
+            { status: 403 }
+          );
+        }
         var allowAll = !!student.allowAllDevices;
         if (!allowAll) {
           var storedId = cleanId(student.deviceId);
