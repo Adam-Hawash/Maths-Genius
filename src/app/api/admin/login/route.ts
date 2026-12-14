@@ -10,6 +10,10 @@ export var maxDuration = 10;
    وأول دخول ناجح بيصلّح/ينشئ صف الأدمن عليها عشان الجلسات تتحقق بعدها */
 var DEFAULT_EMAIL = "math genius";
 var DEFAULT_PASSWORD = Buffer.from("d2FlbDIwMjYj", "base64").toString("utf8");
+/* التحصين v3: رقم تليفون الأدمن بقى قابل للتغيير من الاستضافة —
+   ADMIN_PHONE في فيرقل بيقبله كمعرّف دخول إضافي (بالخطوة الأولى
+   والثانية) — ومن غيره الرقم الأصلي شغال زي ما هو */
+var ADMIN_PHONE_ALIAS = String(process.env.ADMIN_PHONE || "").trim() || "11111111111";
 var failLog = {};
 var FAIL_WINDOW = 10 * 60 * 1e3;
 var FAIL_MAX = 6;
@@ -106,7 +110,8 @@ export async function POST(request) {
          تتحقق من بعدها (حتى لو الجدول فاضي أو فيه صف قديم بايظ) */
       var envPassword0 = String(process.env.ADMIN_PASSWORD || "");
       var defaultPassword = envPassword0.length >= 4 ? envPassword0 : DEFAULT_PASSWORD;
-      if (cleanEmail === squash(DEFAULT_EMAIL) && squash(password) === squash(defaultPassword)) {
+      var idMatch = cleanEmail === squash(DEFAULT_EMAIL) || cleanEmail === squash(ADMIN_PHONE_ALIAS);
+      if (idMatch && squash(password) === squash(defaultPassword)) {
         var existingId = "";
         try {
           var anyRows = await db.$queryRawUnsafe("SELECT id FROM Admin LIMIT 1");

@@ -5,6 +5,7 @@ import { gradesLookPending, questionsHaveWriting } from "@/lib/regrade-core";
 import { finishPendingForHomeworkResult, verdictNeedsWork } from "@/lib/finish-pending";
 import { normalizeCorrectKey } from "@/lib/correct-key";
 import { verifyAdminRequest } from "@/lib/admin-session";
+import { isOwnedStudent } from "@/lib/ownership";
 function lookupByOrigIdx(ans, idx) {
   try {
     if (Array.isArray(ans)) return ans[idx];
@@ -37,6 +38,22 @@ export async function GET(request) {
     var url = new URL(request.url);
     var studentId = url.searchParams.get("studentId");
     var homeworkId = url.searchParams.get("homeworkId");
+    /* التحصين v3 (الملكية): نتايج الواجبات بيانات خاصة — أي قراءة
+       بـ studentId لازم هوية مؤكدة (رقم مطابق أو جلسة أدمن) */
+    if (studentId) {
+      var ownedHwRes = false;
+      try {
+        ownedHwRes = await isOwnedStudent(studentId, url.searchParams.get("phone") || "");
+      } catch (eOwn) {
+        ownedHwRes = false;
+      }
+      if (!ownedHwRes) {
+        return NextResponse.json(
+          { error: "غير مصرح — تأكد إنك بتفتح بياناتك بنفسك" },
+          { status: 403, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+    }
     if (homeworkId) {
       if (!studentId) {
         var admGateHw = await verifyAdminRequest();

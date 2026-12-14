@@ -4,6 +4,7 @@ import { storeGrade } from "@/lib/grade-names";
 import { db, safeWrite } from "@/lib/db";
 import { ensureDeviceMessageTables } from "@/lib/device-messages";
 import { verifyAdminRequest } from "@/lib/admin-session";
+import { isOwnedStudent } from "@/lib/ownership";
 export var maxDuration = 10;
 var tableEnsured = false;
 async function ensureComplaintTable() {
@@ -133,6 +134,21 @@ export async function GET(request) {
       var admGate = await verifyAdminRequest();
       if (!admGate) {
         return NextResponse.json({ error: "غير مصرح — تسجيل دخول الأدمن مطلوب" }, { status: 401 });
+      }
+    }
+    /* التحصين v3 (الملكية): شكاوي الطالب بيانات خاصة — بملكية مؤكدة */
+    if (studentId) {
+      var ownedComplaint = false;
+      try {
+        ownedComplaint = await isOwnedStudent(studentId, url.searchParams.get("phone") || "");
+      } catch (eO) {
+        ownedComplaint = false;
+      }
+      if (!ownedComplaint) {
+        return NextResponse.json(
+          { error: "غير مصرح — تأكد إنك بتفتح بياناتك بنفسك" },
+          { status: 403, headers: { "Cache-Control": "no-store" } }
+        );
       }
     }
     var rows = [];

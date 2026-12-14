@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { pruneStudentActivity, ACTIVITY_KEEP } from "@/lib/auto-clean";
 import { verifyAdminRequest } from "@/lib/admin-session";
+import { isOwnedStudent } from "@/lib/ownership";
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -14,6 +15,21 @@ export async function GET(request) {
         return NextResponse.json({ error: "غير مصرح — تسجيل دخول الأدمن مطلوب" }, { status: 401 });
       }
     }
+    /* التحصين v3 (الملكية): سجل نشاط الطالب بيانات خاصة — بملكية مؤكدة */
+    if (studentId) {
+      var ownedAct = false;
+      try {
+        ownedAct = await isOwnedStudent(studentId, searchParams.get("phone") || "");
+      } catch (eO) {
+        ownedAct = false;
+      }
+      if (!ownedAct) {
+        return NextResponse.json(
+          { error: "غير مصرح — تأكد إنك بتفتح بياناتك بنفسك" },
+          { status: 403, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+    }
     const where = {};
     if (studentId) where.studentId = studentId;
     if (action) where.action = action;
@@ -23,7 +39,7 @@ export async function GET(request) {
       take: pageSize,
       include: { student: { select: { name: true, grade: true, phone: true, status: true } } }
     });
-    return NextResponse.json({ activities });
+    return NextResponse.json({ activities }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Activities fetch error:", error);
     return NextResponse.json({ error: "Server error" }, { status: 500 });

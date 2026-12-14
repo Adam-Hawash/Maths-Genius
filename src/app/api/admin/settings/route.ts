@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { db, safeWrite } from "@/lib/db";
 import { verifyAdminRequest } from "@/lib/admin-session";
+import bcrypt from "bcryptjs";
 export async function GET() {
   var adminId = await verifyAdminRequest();
   if (!adminId) {
@@ -36,7 +37,17 @@ export async function PUT(request) {
     if (!admin) {
       return NextResponse.json({ error: "الحساب غير موجود" }, { status: 404 });
     }
-    if (admin.password !== oldPassword.trim()) {
+    /* التحصين v3: مقارنة كلمة المرور الحالية bcrypt-aware — المخزن
+       مشفر (بعد أي دخول ناجح) بيتقارن بـ bcrypt، ولو نص قديم بيتقارن
+       مطبّع. وكلمة المرور الجديدة بتتخزن متشفرة دايمًا */
+    var storedAdminPw = String(admin.password || "");
+    var oldOk = false;
+    if (/^\$2[aby]\$/.test(storedAdminPw)) {
+      oldOk = bcrypt.compareSync(String(oldPassword).trim(), storedAdminPw);
+    } else {
+      oldOk = String(oldPassword).trim() === storedAdminPw.trim();
+    }
+    if (!oldOk) {
       return NextResponse.json({ error: "كلمة المرور الحالية غلط" }, { status: 401 });
     }
     var updateData = {};
@@ -50,7 +61,7 @@ export async function PUT(request) {
       if (trimmedPass.length < 6) {
         return NextResponse.json({ error: "كلمة المرور الجديدة لازم 6 حروف على الأقل" }, { status: 400 });
       }
-      updateData.password = trimmedPass;
+      updateData.password = bcrypt.hashSync(trimmedPass, 10);
       changesMade = true;
     }
     if (!changesMade) {
