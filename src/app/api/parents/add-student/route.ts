@@ -2,6 +2,8 @@
 import { NextResponse } from "next/server";
 import { db, safeWrite } from "@/lib/db";
 import { linkParentStudent, listParentStudents, normPhone, normName, normPwd } from "@/lib/parent-students";
+import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
+import { passwordMatches, hashPassword } from "@/lib/student-auth";
 var parentDdlDone = null;
 function ensureParentTable() {
   if (!parentDdlDone) {
@@ -26,6 +28,13 @@ function studentsOut(students) {
 }
 export async function POST(request) {
   try {
+    /* التحصين v2: ربط/إنشاء حساب ابن — 10 طلبات/دقيقة لكل IP */
+    var addBlocked = rateLimitRequest(request, {
+      key: "parent-add:ip:" + clientIp(request),
+      limit: 10,
+      message: "طلبات كتيرة أوي — استنى دقيقة وجرّب تاني"
+    });
+    if (addBlocked) return addBlocked;
     var body = await request.json().catch(function() {
       return {};
     });
@@ -73,7 +82,7 @@ export async function POST(request) {
       if (!nameOk) {
         return NextResponse.json({ error: "الاسم مش مطابق لحساب الطالب المسجل بالرقم ده" }, { status: 400 });
       }
-      if (normPwd(student.password) !== normPwd(studentPassword)) {
+      if (!passwordMatches(student.password, studentPassword)) {
         return NextResponse.json({ error: "باسورد الطالب غلط — اكتب نفس الباسورد اللي ابنك بيدخل بيه في المنصة" }, { status: 400 });
       }
       var storedParentPhone = normPhone(String(student.parentPhone || ""));
@@ -110,7 +119,7 @@ export async function POST(request) {
           pid,
           newName,
           newPhone,
-          newPwd,
+          hashPassword(newPwd),
           newGrade || "",
           String(parent.name || ""),
           parentPhoneNorm

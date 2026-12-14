@@ -272,7 +272,7 @@ function StudentPortalInner() {
             return { results: [], _fetchFailed: true };
           }),
           fetch(`/api/activities?studentId=${studentId}&action=watched_video&pageSize=200`).then((r) => r.json()),
-          fetch(`/api/payments?studentId=${studentId}&status=approved&pageSize=200`).then((r) => r.json()),
+          fetch(`/api/payments?studentId=${studentId}&phone=${encodeURIComponent(currentStudent?.phone || "")}&status=approved&pageSize=200`).then((r) => r.json()),
           fetch(`/api/video-access?studentId=${studentId}`).then((r) => r.json()).catch(() => ({ accesses: [] })),
           /* (2026-ص2-ب) _progressOk = رد سليم فعلًا (r.ok + JSON مفكوك) —
              ممنوع نحسب أقفال على نسب ناقصة/فاشلة (علاج القفل الكاذب) */
@@ -679,7 +679,7 @@ function VideosTab({ videos, watchedIds, approvedVideoIds, studentId, grade, vid
     var alive = true;
     var load = function() {
       Promise.all([
-        fetch("/api/payments?studentId=" + studentId + "&status=approved&pageSize=200").then(function(r) {
+        fetch("/api/payments?studentId=" + studentId + "&phone=" + encodeURIComponent(studentPhone || "") + "&status=approved&pageSize=200").then(function(r) {
           return r.ok ? r.json() : null;
         }).catch(function() {
           return null;

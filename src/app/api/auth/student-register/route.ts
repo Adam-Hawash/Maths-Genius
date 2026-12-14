@@ -1,18 +1,33 @@
 import { NextResponse } from "next/server";
 import { storeGrade } from "@/lib/grade-names";
 import { db } from "@/lib/db";
+import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
+import { cleanStr, normPhone, cleanPassword } from "@/lib/validate";
+import { hashPassword } from "@/lib/student-auth";
 export const dynamic = "force-dynamic";
 export async function POST(req) {
   try {
+    /* التحصين v2: إنشاء حساب طالب — 10 طلبات/دقيقة لكل IP + حقول مقيدة */
+    var regBlocked = rateLimitRequest(req, {
+      key: "stu-reg:ip:" + clientIp(req),
+      limit: 10,
+      message: "طلبات تسجيل كتيرة أوي — استنى دقيقة وجرّب تاني"
+    });
+    if (regBlocked) return regBlocked;
     const body = await req.json().catch(() => ({}));
-    const { name, phone, password, grade, parentName, parentPhone } = body;
+    const name = cleanStr(body.name, { max: 80, min: 2 });
+    const phone = normPhone(body.phone);
+    const password = cleanPassword(body.password);
+    const grade = cleanStr(body.grade, { max: 60 });
+    const parentName = cleanStr(body.parentName, { max: 80 });
+    const parentPhone = cleanStr(body.parentPhone, { max: 20 });
     if (!name || !phone || !password) {
       return NextResponse.json(
         { error: "الرجاء إدخال الاسم، رقم الهاتف، وكلمة المرور" },
         { status: 400 }
       );
     }
-    const cleanPhone = String(phone).trim();
+    const cleanPhone = phone;
     const existing = await db.student.findUnique({
       where: { phone: cleanPhone }
     });
@@ -26,7 +41,8 @@ export async function POST(req) {
       data: {
         name: String(name).trim(),
         phone: cleanPhone,
-        password: String(password),
+        /* التحصين v2: الباسورد بيتخزّن bcrypt hash من أول مرة */
+        password: hashPassword(password),
         /* (S-4a — توحيد الصفوف) الكتابة دايمًا بالاسم المعتمد الكامل */
         grade: storeGrade(grade || "تالتة إعدادي"),
         parentName: parentName ? String(parentName).trim() : "",

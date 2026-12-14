@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { verifyAdminRequest } from "@/lib/admin-session";
+import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
 var SECRET_CONFIG_KEYS = ["admin_session_secret", "msg_channel", "session_secret"];
 function normKey(key) {
   return String(key || "").toLowerCase().replace(/[\s_-]+/g, "");
@@ -29,6 +30,9 @@ export async function GET() {
 }
 export async function PUT(request) {
   try {
+    /* التحصين v2: كتابة إعدادات الحماية — 10/دقيقة (الصلاحية موجودة قبل كده) */
+    var scBlocked = rateLimitRequest(request, { key: "site-config-w:ip:" + clientIp(request), limit: 10, message: "طلبات كتابة كتيرة أوي — استنى دقيقة" });
+    if (scBlocked) return scBlocked;
     var admGate = await verifyAdminRequest();
     if (!admGate) {
       return NextResponse.json({ error: "غير مصرح — تسجيل دخول الأدمن مطلوب" }, { status: 401 });
@@ -46,6 +50,9 @@ export async function PUT(request) {
 }
 export async function POST(request) {
   try {
+    /* التحصين v2: نفس حد الكتابة على POST (MG بيتعامل معه كراوت منفصل مش delegating لـ PUT زي الكانونيكال) */
+    var scBlocked2 = rateLimitRequest(request, { key: "site-config-w:ip:" + clientIp(request), limit: 10, message: "طلبات كتابة كتيرة أوي — استنى دقيقة" });
+    if (scBlocked2) return scBlocked2;
     var admGate2 = await verifyAdminRequest();
     if (!admGate2) {
       return NextResponse.json({ error: "غير مصرح — تسجيل دخول الأدمن مطلوب" }, { status: 401 });

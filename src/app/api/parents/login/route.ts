@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { db, safeWrite } from "@/lib/db";
+import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
+import { passwordMatches, hashPassword, looksHashed } from "@/lib/student-auth";
 var parentDdlDone = null;
 function ensureParentTable() {
   if (!parentDdlDone) {
@@ -19,6 +21,13 @@ function ensureParentTable() {
 }
 export async function POST(request) {
   try {
+    /* التحصين v2: دخول ولي الأمر — 10 محاولات/دقيقة لكل IP ولكل رقم */
+    var parBlocked = rateLimitRequest(request, {
+      key: "parent-login:ip:" + clientIp(request),
+      limit: 10,
+      message: "محاولات دخول كتير أوي — استنى دقيقة وجرّب تاني"
+    });
+    if (parBlocked) return parBlocked;
     var body = null;
     try {
       body = await request.json();
@@ -43,16 +52,6 @@ export async function POST(request) {
     };
     var foldArabic = function(t) {
       return t.replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/ؤ/g, "و").replace(/ئ/g, "ي");
-    };
-    var normPwd = function(v) {
-      var t = String(v || "");
-      t = t.replace(/[٠-٩]/g, function(d) {
-        return String("٠١٢٣٤٥٦٧٨٩".indexOf(d));
-      });
-      t = t.replace(/[۰-۹]/g, function(d) {
-        return String("۰۱۲۳۴۵۶۷۸۹".indexOf(d));
-      });
-      return foldArabic(t.replace(/\s+/g, "")).trim().toLowerCase();
     };
     var phoneNorm = normPhone(phone);
     if (!phoneNorm || !password) {
@@ -87,8 +86,19 @@ export async function POST(request) {
       }
       if (parent) break;
     }
-    if (!parent || normPwd(parent.password) !== normPwd(password)) {
+    /* التحصين v2: مقارنة bcrypt-aware + ترقية فورية بعد أول نجاح
+      (التطبيق على الطرفين بـ foldArabic عشان يحافظ على تطبيع الحروف العربية
+      اللي كان بيقوله الكود القديم مع كلمات السر النصية المخزّنة) */
+    if (!parent || !passwordMatches(foldArabic(String(parent.password || "")), foldArabic(password))) {
       return NextResponse.json({ error: "الباسورد أو الرقم بتاعك غلط" }, { status: 401 });
+    }
+    try {
+      if (!looksHashed(String(parent.password || ""))) {
+        await safeWrite(function() {
+          return db.$executeRawUnsafe("UPDATE Parent SET password = ?, updatedAt = CURRENT_TIMESTAMP WHERE id = ?", hashPassword(foldArabic(password)), String(parent.id));
+        });
+      }
+    } catch (ePwUp) {
     }
     var student = null;
     try {
