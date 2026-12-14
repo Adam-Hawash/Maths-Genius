@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createParentSessionToken, PARENT_COOKIE, requestIsHttps } from "@/lib/student-session";
 import { db, safeWrite } from "@/lib/db";
 import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
 import { passwordMatches, hashPassword, looksHashed } from "@/lib/student-auth";
@@ -105,16 +106,44 @@ export async function POST(request) {
       student = await db.student.findUnique({ where: { id: parent.studentId } });
     } catch (sErr) {
     }
-    return NextResponse.json({
-      success: true,
-      parent: {
-        id: parent.id,
-        name: parent.name,
-        phone: parent.phone,
-        studentId: parent.studentId,
-        student: student ? { id: student.id, name: student.name, grade: student.grade, status: student.status, isPaidAccess: !!student.isPaidAccess } : null
-      }
-    });
+    /* التحصين v3: جلسة ولي أمر موقعة (كوكي HttpOnly) — parentId بعد كده
+       ما بيشتغلش كBearer token في الـ URL. أولياء الأمور اللي كانوا
+       متسجلين قبل كده هيسجلوا دخول مرة واحدة بس بعد النشر. */
+    try {
+      var pToken = await createParentSessionToken(parent.id);
+      var httpsP = requestIsHttps(request);
+      var pRes = NextResponse.json({
+        success: true,
+        parent: {
+          id: parent.id,
+          name: parent.name,
+          phone: parent.phone,
+          studentId: parent.studentId,
+          student: student ? { id: student.id, name: student.name, grade: student.grade, status: student.status, isPaidAccess: !!student.isPaidAccess } : null
+        }
+      });
+      pRes.cookies.set({
+        name: PARENT_COOKIE,
+        value: pToken,
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 30 * 24 * 60 * 60,
+        secure: httpsP
+      });
+      return pRes;
+    } catch (eSessP) {
+      return NextResponse.json({
+        success: true,
+        parent: {
+          id: parent.id,
+          name: parent.name,
+          phone: parent.phone,
+          studentId: parent.studentId,
+          student: student ? { id: student.id, name: student.name, grade: student.grade, status: student.status, isPaidAccess: !!student.isPaidAccess } : null
+        }
+      });
+    }
   } catch (err) {
     console.error("Parent login error:", err);
     return NextResponse.json({ error: "حدث خطأ مؤقت في السيرفر — جرب تاني بعد لحظات" }, { status: 500 });

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db, safeWrite } from "@/lib/db";
 import { verifyAdminRequest, getSessionSecret } from "@/lib/admin-session";
+import { createStudentSessionToken, requestIsHttps, STUDENT_COOKIE, STUDENT_SESSION_DAYS } from "@/lib/student-session";
 import { makeLibsqlClient, ensureSchema } from "@/lib/ensure-schema";
 import { gradeWhere, storeGrade } from "@/lib/grade-names";
 import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
@@ -26,32 +27,6 @@ function ensureStudentSchema() {
       try {
         await db.$executeRawUnsafe("ALTER TABLE Student ADD COLUMN groupId TEXT DEFAULT ''");
       } catch (e) {
-      }
-      try {
-        var flag = null;
-        try {
-          flag = await db.siteConfig.findUnique({ where: { key: "device_reset_v5" } });
-        } catch (e0) {
-        }
-        if (!flag || flag.value !== "1") {
-          try {
-            await db.student.updateMany({
-              data: { deviceId: "", deviceFp: "", deviceTraits: "", creationDeviceId: "", creationDeviceFp: "", allowAllDevices: false }
-            });
-            try {
-              await db.siteConfig.create({ data: { key: "device_reset_v5", value: "1" } });
-            } catch (e1) {
-              try {
-                await db.siteConfig.update({ where: { key: "device_reset_v5" }, data: { value: "1" } });
-              } catch (e2) {
-              }
-            }
-            console.log("[device-reset-v5] تم فك ربط كل الأجهزة القديمة — أول تسجيل دخول بعد كده بيربط الحساب بجهازه للأبد");
-          } catch (e3) {
-            console.error("[device-reset-v5] failed:", e3);
-          }
-        }
-      } catch (eReset) {
       }
     }();
   }
@@ -138,16 +113,23 @@ export async function GET(request) {
     var keyword = searchParams.get("keyword");
     var page = parseInt(searchParams.get("page") || "1");
     var pageSize = parseInt(searchParams.get("pageSize") || "20");
+    if (phone && searchParams.has("password")) {
+      /* التحصين v3 (برومبت الأمن الحرفي): مفيش كلمة سر في الـ URL —
+         تسجيل الدخول انتقل لـ POST /api/students/login (الباسورد في
+         جسم الطلب مش في العنوان عشان ما يظهرش في الـ logs ولا تاريخ
+         المتصفح). العميل القديم بياخد رسالة واضحة يحدّث بيها الصفحة. */
+      return NextResponse.json(
+        { students: [], total: 0, page: 1, pageSize: 1, totalPages: 0, upgrade: true, error: "حدّث الصفحة (سحب لتحديث) وسجل دخول تاني عادي" },
+        { status: 410, headers: { "Cache-Control": "no-store" } }
+      );
+    }
     if (phone) {
-      /* التحصين v2: تسجيل دخول الطالب = راوت حساس — 10 محاولات/دقيقة
-         لكل IP ولكل رقم، والمحاولة 11 بترجّع 429 من غير ما تلمس الداتا */
-      var loginBlocked = rateLimitRequest(request, {
-        key: "stu-login:ip:" + clientIp(request),
-        limit: 10,
-        message: "محاولات دخول كتير أوي — استنى دقيقة وجرّب تاني"
-      });
-      if (loginBlocked) return loginBlocked;
-      var password = searchParams.get("password") || "";
+      /* البحث بالرقم من غير كلمة سر = للأدمن بس (عبر جلسة موقعة) */
+      var listAdminPhone = await verifyAdminRequest();
+      if (!listAdminPhone) {
+        return NextResponse.json({ error: "غير مصرح" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+      }
+      var password = "";
       var candidates = [];
       try {
         var rawIds = JSON.parse(searchParams.get("deviceIds") || "[]");
@@ -184,6 +166,8 @@ export async function GET(request) {
       }
       var noStore = { "Cache-Control": "no-store" };
       try {
+        /* البحث بالرقم للأدمن فقط — يرجع الطالب من غير كلمة السر
+           (scrubStudentOut بيشيل الباسورد وبيانات الجهاز) */
         var student = null;
         var findByPhone = function(p) {
           return safeWrite(function() {
@@ -209,169 +193,11 @@ export async function GET(request) {
           }
         }
         if (!student) {
-          /* التحصين v2: الرد بقى 403 Forbidden — مفيش أي بيانات،
-             ومن غير حقل error عشان بوابة ولي الأمر في الواجهة تشتغل زي ما هي */
-          return NextResponse.json({ students: [], total: 0, page: 1, pageSize: 1, totalPages: 0, reason: "not_found" }, { status: 403, headers: noStore });
-        }
-        var loginBlockedAcc = rateLimitRequest(request, {
-          key: "stu-login:acc:" + normLoginPhone(phone),
-          limit: 10,
-          message: "محاولات دخول كتير أوي على الرقم ده — استنى دقيقة وجرّب تاني"
-        });
-        if (loginBlockedAcc) return loginBlockedAcc;
-        var normPwd = function(v) {
-          var t = String(v || "");
-          t = t.replace(/[٠-٩]/g, function(d) {
-            return String("٠١٢٣٤٥٦٧٨٩".indexOf(d));
-          });
-          t = t.replace(/[۰-۹]/g, function(d) {
-            return String("۰۱۲۳۴۵۶۷۸۹".indexOf(d));
-          });
-          return t.replace(/\s+/g, "").trim().toLowerCase();
-        };
-        /* التحصين v2: مقارنة bcrypt-aware — لو المخزّن نص عادي بيتقارن
-           مطبّع وبيترقّى لبكريبت فورًا بعد أول دخول ناجح */
-        var storedPw = String(student.password || "");
-        var pwOk = passwordMatches(storedPw, password);
-        if (!password || !pwOk) {
-          return NextResponse.json({ students: [], total: 0, page: 1, pageSize: 1, totalPages: 0, reason: "wrong_password" }, { status: 403, headers: noStore });
-        }
-        try {
-          if (!looksHashed(storedPw)) {
-            await db.student.update({ where: { id: student.id }, data: { password: hashPassword(password) } });
-          }
-        } catch (ePwUp) {
-        }
-        var st = student.status;
-        if (st === "rejected" || st === "refused") {
-          return NextResponse.json(
-            { students: [], deviceBlocked: false, error: "⛔ حسابك اترفض من المنصة — لو عندك استفسار كلم المستر وهو اللي يقدر يرجّع حسابك من لوحة التحكم" },
-            { status: 403 }
-          );
-        }
-        if (st === "banned") {
-          return NextResponse.json(
-            { students: [], deviceBlocked: false, banned: true, error: "⛔ اتقفل الحساب ده من المنصة — فتح أدوات المطوّر بعد التحذير. كلم المستر عشان يراجع الحالة وهو اللي يقدر يفتحه تاني" },
-            { status: 403 }
-          );
-        }
-        var allowAll = !!student.allowAllDevices;
-        if (!allowAll) {
-          var storedId = cleanId(student.deviceId);
-          var storedFp = cleanId(student.deviceFp);
-          if (!storedId) storedId = cleanId(student.creationDeviceId);
-          if (!storedFp) storedFp = cleanId(student.creationDeviceFp);
-          var freshTraits = parseTraitsJson(searchParams.get("deviceTraits") || "");
-          var freshTraitsStr = freshTraits ? JSON.stringify(freshTraits) : "";
-          var storedTraits = parseTraitsJson(student.deviceTraits || "");
-          var inDeviceType = pickDeviceType(searchParams.get("deviceType"));
-          var uuidOk = !!storedId && storedId.indexOf("dev_") === 0 && current.uuids.indexOf(storedId) !== -1;
-          var fpOk = !uuidOk && !!storedFp && current.dv3.concat(current.dv2).indexOf(storedFp) !== -1;
-          var traitsOk = !uuidOk && !fpOk && traitsMatchSameDevice(storedTraits, freshTraits);
-          if (!storedId && !storedFp) {
-            var bindId = current.uuid || "";
-            var bindFp = current.fp || "";
-            if (bindId || bindFp) {
-              try {
-                await db.student.update({
-                  where: { id: student.id },
-                  data: {
-                    deviceId: bindId,
-                    deviceFp: bindFp,
-                    creationDeviceId: bindId,
-                    creationDeviceFp: bindFp,
-                    deviceTraits: freshTraitsStr,
-                    deviceType: inDeviceType || student.deviceType || ""
-                  }
-                });
-                student.deviceId = bindId;
-                student.deviceFp = bindFp;
-                try {
-                  await db.studentActivity.create({
-                    data: { studentId: student.id, action: "device_bound", details: "الجهاز ده بقى جهاز الحساب — أول تسجيل دخول (نوع الجهاز: " + (inDeviceType || "غير معروف") + ")" }
-                  });
-                } catch (aErr) {
-                }
-              } catch (bErr) {
-                console.error("Device bind error:", bErr);
-              }
-            }
-          } else if (!uuidOk && !fpOk && !traitsOk) {
-            try {
-              var blockCount = await db.studentActivity.count({
-                where: { studentId: student.id, action: "device_blocked", createdAt: { gte: new Date(Date.now() - 60 * 60 * 1e3) } }
-              });
-              if (blockCount < 10) {
-                await db.studentActivity.create({
-                  data: {
-                    studentId: student.id,
-                    action: "device_blocked",
-                    details: "محاولة دخول من جهاز تاني (اتمنعت) — نوع الجهاز: " + (inDeviceType || "غير معروف")
-                  }
-                });
-              }
-            } catch (bErr2) {
-            }
-            return NextResponse.json(
-              {
-                students: [],
-                deviceBlocked: true,
-                error: "🚫 الحساب ده مربوط بجهاز تاني — لازم تدخل من الجهاز اللي اتسجلت بيه أول مرة. لو غيرت الجهاز أو حصلت أي مشكلة اكتبها في قسم الشكاوي."
-              },
-              { status: 403 }
-            );
-          } else {
-            var needUpdate = false;
-            var upd = {};
-            if (uuidOk && current.uuid && current.uuid !== storedId) {
-              upd.deviceId = current.uuid;
-              upd.creationDeviceId = current.uuid;
-              needUpdate = true;
-            }
-            if (current.fp && current.fp !== (student.deviceFp || "")) {
-              upd.deviceFp = current.fp;
-              upd.creationDeviceFp = current.fp;
-              needUpdate = true;
-            }
-            if (freshTraitsStr && freshTraitsStr !== (student.deviceTraits || "")) {
-              if (traitsOk || uuidOk || fpOk) {
-                upd.deviceTraits = freshTraitsStr;
-                needUpdate = true;
-              }
-            }
-            if (inDeviceType && !student.deviceType) {
-              upd.deviceType = inDeviceType;
-              needUpdate = true;
-            }
-            if (needUpdate) {
-              try {
-                await db.student.update({ where: { id: student.id }, data: upd });
-                if (upd.deviceId) student.deviceId = upd.deviceId;
-                if (upd.deviceFp) student.deviceFp = upd.deviceFp;
-              } catch (uErr) {
-                console.error("Device refresh error:", uErr);
-              }
-            }
-          }
-        }
-        try {
-          var trackedStudent = await db.student.update({
-            where: { id: student.id },
-            data: { loginCount: { increment: 1 }, lastLogin: /* @__PURE__ */ new Date() }
-          });
-          student.loginCount = trackedStudent.loginCount;
-          student.lastLogin = trackedStudent.lastLogin;
-        } catch (tErr1) {
-        }
-        try {
-          await db.studentActivity.create({
-            data: { studentId: student.id, action: "login", details: "Login #" + (student.loginCount || "") }
-          });
-        } catch (tErr2) {
+          return NextResponse.json({ students: [], total: 0, page: 1, pageSize: 1, totalPages: 0, reason: "not_found" }, { status: 404, headers: noStore });
         }
         return NextResponse.json({ students: [{ ...scrubStudentOut(student), watchedVideoCount: 0 }], total: 1, page: 1, pageSize: 1, totalPages: 1 }, { headers: noStore });
       } catch (loginErr) {
-        console.error("Student login error:", loginErr);
+        console.error("Student lookup by phone error:", loginErr);
         return NextResponse.json(
           { students: [], total: 0, page: 1, pageSize: 1, totalPages: 0, error: "حدث خطأ مؤقت في السيرفر — جرب تاني بعد لحظات" },
           { status: 500, headers: noStore }
@@ -451,12 +277,23 @@ export async function GET(request) {
 }
 export async function POST(request) {
   try {
+    /* التحصين v3: 5 تسجيلات/10 دقائق لكل IP — ضد حشو الحسابات */
+    var regBlocked = rateLimitRequest(request, {
+      key: "stu-reg:ip:" + clientIp(request),
+      limit: 5,
+      windowMs: 10 * 60 * 1000,
+      message: "محاولات تسجيل كتيرة — استنى شوية وجرّب تاني"
+    });
+    if (regBlocked) return regBlocked;
     await ensureStudentSchema();
     var body = await request.json();
     var name = body.name || "";
     var phone = body.phone || "";
     var grade = body.grade || "";
-    var status = body.status || "";
+    /* التحصين v3 (برومبت الأمن الحرفي): الطالب ما يقدرش يختار حالة
+       حسابه بنفسه — الحالة يتحددها السيرفر من إعدادات المنصة فقط.
+       أي status جاي من العميل بيتتجاهل نهائيًا. */
+    var status = "";
     var autoApproved = false;
     if (!status) {
       try {
@@ -510,10 +347,16 @@ export async function POST(request) {
     } catch (dupErr) {
       console.error("Duplicate phone pre-check error:", dupErr);
     }
+    if (!password || String(password).length < 4) {
+      return NextResponse.json({ error: "كلمة السر مطلوبة (4 أحرف على الأقل)" }, { status: 400 });
+    }
     var student = null;
     try {
       student = await db.student.create({
         data: {
+          /* التحصين v3: قائمة حقول صريحة فقط — مفيش mass-assignment
+             (مفيش status/role/isPaidAccess/groupId جايين من العميل)،
+             وكلمة السر تتخزن بكريبت من أول لحظة (مش نص عادي). */
           name,
           phone,
           /* (S-4a — توحيد الصفوف) الكتابة دايمًا بالاسم المعتمد الكامل */
@@ -521,7 +364,7 @@ export async function POST(request) {
           status,
           parentName,
           parentPhone,
-          password,
+          password: hashPassword(password),
           deviceId,
           deviceFp,
           deviceTraits,
@@ -554,7 +397,25 @@ export async function POST(request) {
       });
     }).catch(function() {
     });
-    return NextResponse.json({ message: "Student created", student: scrubStudentOut(student) }, { status: 201 });
+    /* جلسة الطالب الموقعة فور التسجيل — لو القبول تلقائي يبدأ منصة شغالة
+       من غير خطوة دخول تانية؛ لو في انتظار المراجعة الجلسة بتنفع للتنبيهات بس */
+    try {
+      var sessToken = await createStudentSessionToken(student.id);
+      var httpsOn = requestIsHttps(request);
+      var regRes = NextResponse.json({ message: "Student created", student: scrubStudentOut(student) }, { status: 201 });
+      regRes.cookies.set({
+        name: STUDENT_COOKIE,
+        value: sessToken,
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: STUDENT_SESSION_DAYS * 24 * 60 * 60,
+        secure: httpsOn
+      });
+      return regRes;
+    } catch (eSess) {
+      return NextResponse.json({ message: "Student created", student: scrubStudentOut(student) }, { status: 201 });
+    }
   } catch (error) {
     console.error("Student create error:", error);
     return NextResponse.json({ error: "Failed to create student: " + (error.message || "Unknown error") }, { status: 500 });

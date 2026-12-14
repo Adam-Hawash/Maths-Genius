@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { db } from "@/lib/db";
-import { computePlayback, isAdmin, ensurePlayTicketTable, checkSequentialUnlock } from "@/lib/video-guard-server";
+import { computePlayback, ensurePlayTicketTable, checkSequentialUnlock } from "@/lib/video-guard-server";
+import { verifyStudentRequest, verifyAdminRequest } from "@/lib/student-session";
+import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
 export const dynamic = "force-dynamic";
 const TICKET_TTL_MS = 120 * 1e3;
 async function createTicketSafe(videoId, studentId) {
@@ -24,11 +26,28 @@ async function createTicketSafe(videoId, studentId) {
 export async function GET(request) {
   try {
     await ensurePlayTicketTable();
+    /* تحديد المعدّل: 30 تذكرة/دقيقة لكل IP — التشغيل الطبيعي ما يوصلهاش */
+    var tlBlocked = rateLimitRequest(request, {
+      key: "video-ticket:ip:" + clientIp(request),
+      limit: 30,
+      message: "طلبات كتيرة — استنى دقيقة"
+    });
+    if (tlBlocked) return tlBlocked;
     const { searchParams } = new URL(request.url);
     const videoId = searchParams.get("videoId") || "";
     const galleryId = searchParams.get("galleryId") || "";
-    const studentId = searchParams.get("studentId") || "";
-    const adminId = searchParams.get("adminId") || "";
+    /* التحصين v3 (برومبت الأمن الحرفي): هوية الطالب من الجلسة الموقعة —
+       مش من الـ query. الأدمن بجلسة موقعة يشوف أي فيديو. */
+    var studentId = "";
+    var adminSess = false;
+    try {
+      adminSess = !!(await verifyAdminRequest());
+    } catch (eA) {
+      adminSess = false;
+    }
+    if (!adminSess) {
+      studentId = await verifyStudentRequest();
+    }
     if (galleryId) {
       try {
         const g = await db.galleryImage.findUnique({ where: { id: galleryId } });
@@ -46,13 +65,19 @@ export async function GET(request) {
     if (!videoId) return NextResponse.json({ error: "videoId مطلوب" }, { status: 400 });
     await ensurePlayTicketTable();
     let authorized = false;
-    if (adminId && await isAdmin(adminId)) {
+    if (adminSess) {
       authorized = true;
-    } else {
-      const result = await computePlayback(videoId, studentId || null);
+    } else if (studentId) {
+      const result = await computePlayback(videoId, studentId);
       if (result.ok) {
-        const seq = await checkSequentialUnlock(videoId, studentId || null);
+        const seq = await checkSequentialUnlock(videoId, studentId);
         if (!seq.ok) return NextResponse.json({ error: seq.reason }, { status: seq.code || 423 });
+        authorized = true;
+      } else return NextResponse.json({ error: result.reason }, { status: result.code });
+    } else {
+      /* مفيش جلسة: الفيديو المجاني يتشغل، المدفوع يطلب تسجيل دخول حقيقي */
+      const result = await computePlayback(videoId, null);
+      if (result.ok) {
         authorized = true;
       } else return NextResponse.json({ error: result.reason }, { status: result.code });
     }

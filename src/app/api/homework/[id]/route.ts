@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { scrubExamLikeForStudent } from "@/lib/answer-key-scrub";
+import { verifyAdminRequest } from "@/lib/admin-session";
 import { db, safeWrite } from "@/lib/db";
 import { isAdmin } from "@/lib/video-guard-server";
 import { storeGrade } from "@/lib/grade-names";
@@ -29,6 +31,16 @@ export async function GET(_request, { params }) {
     const homework = await db.homework.findUnique({ where: { id } });
     if (!homework) {
       return NextResponse.json({ error: "الواجب غير موجود" }, { status: 404 });
+    }
+    /* التحصين v3: مفتاح الإجابات للأدمن بس (التحقق بالجلسة الموقعة) */
+    var admSingleHw = "";
+    try {
+      admSingleHw = await verifyAdminRequest();
+    } catch (eAdm2) {
+      admSingleHw = "";
+    }
+    if (!admSingleHw) {
+      return NextResponse.json({ homework: scrubExamLikeForStudent(homework) }, { headers: { "Cache-Control": "no-store" } });
     }
     return NextResponse.json({ homework });
   } catch (error) {

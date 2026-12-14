@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { NextResponse } from "next/server";
+import { verifyStudentRequest } from "@/lib/student-session";
 import { db } from "@/lib/db";
 import { verifyAdminRequest } from "@/lib/admin-session";
 export const runtime = "nodejs";
@@ -171,8 +172,18 @@ export async function POST(request) {
     var totalChunks = parseInt(String(fd.get("totalChunks") || "1"), 10);
     var fileName = String(fd.get("fileName") || file && file.name || "upload");
     var category = String(fd.get("category") || "general").substring(0, 32);
-    if (!admGate && category !== "homework-answers") {
-      return NextResponse.json({ error: "غير مصرح — تسجيل دخول الأدمن مطلوب" }, { status: 401 });
+    /* التحصين v3: رفع إجابات الواجبات = طالب بجلسة موقعة أو أدمن —
+       مش أي حد (كانت فتحة رفع عامة للكل) */
+    var hwStudentGate = false;
+    if (!admGate && category === "homework-answers") {
+      try {
+        hwStudentGate = !!(await verifyStudentRequest());
+      } catch (eHwS) {
+        hwStudentGate = false;
+      }
+    }
+    if (!admGate && !hwStudentGate) {
+      return NextResponse.json({ error: "غير مصرح — تسجيل دخول مطلوب" }, { status: 401 });
     }
     if (!uploadId || !/^[\w-]{6,80}$/.test(uploadId)) {
       return NextResponse.json({ error: "uploadId غير صالح" }, { status: 400 });

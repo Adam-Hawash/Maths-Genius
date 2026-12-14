@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { verifyParentRequest, verifyAdminRequest } from "@/lib/student-session";
 import { sweepAssignmentNotifications } from "@/lib/assignment-notify";
 import { db } from "@/lib/db";
 import { ensureParentNotificationsTable, normalizeParentPhone } from "@/lib/parent-notify";
@@ -42,7 +43,21 @@ export async function GET(request) {
     } catch (sE) {
       console.error("[parent-notif] sweep error (ignored):", sE);
     }
-    var parentId = new URL(request.url).searchParams.get("parentId") || "";
+    /* التحصين v3: هوية ولي الأمر من الجلسة الموقعة — مش من الـ URL */
+    var sessParentN = "";
+    try {
+      sessParentN = await verifyParentRequest();
+    } catch (eSpN) {
+      sessParentN = "";
+    }
+    var urlParentN = new URL(request.url).searchParams.get("parentId") || "";
+    if (sessParentN && urlParentN && String(urlParentN) !== String(sessParentN)) {
+      return NextResponse.json({ error: "غير مصرح" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    }
+    if (!sessParentN && urlParentN) {
+      return NextResponse.json({ error: "جلسة ولي الأمر منتهية — سجل دخول تاني" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    }
+    var parentId = sessParentN || urlParentN;
     if (!parentId) {
       return NextResponse.json({ error: "طلب ناقص" }, { status: 400 });
     }
@@ -101,7 +116,20 @@ export async function PATCH(request) {
     } catch (e) {
       body = null;
     }
-    var parentId = body ? String(body.parentId || "") : "";
+    var sessParentP = "";
+    try {
+      sessParentP = await verifyParentRequest();
+    } catch (eSpP) {
+      sessParentP = "";
+    }
+    var urlParentP = body ? String(body.parentId || "") : "";
+    if (sessParentP && urlParentP && String(urlParentP) !== String(sessParentP)) {
+      return NextResponse.json({ error: "غير مصرح" }, { status: 403 });
+    }
+    if (!sessParentP && urlParentP) {
+      return NextResponse.json({ error: "جلسة ولي الأمر منتهية — سجل دخول تاني" }, { status: 401 });
+    }
+    var parentId = sessParentP || urlParentP;
     if (!parentId) {
       return NextResponse.json({ error: "طلب ناقص" }, { status: 400 });
     }

@@ -10,6 +10,7 @@ import { checkHwSequential } from "@/lib/sequential-guard";
 import { isWritingQuestion } from "@/lib/question-figures";
 import { notifyParentsOfResult, notifyParentsOfSubmission } from "@/lib/parent-notify";
 import { countAssistantUses, assistantPenaltyFor } from "@/lib/assistant-log";
+import { verifyStudentRequest } from "@/lib/student-session";
 export const runtime = "nodejs";
 export const maxDuration = 300;
 async function ensureTable() {
@@ -123,7 +124,18 @@ export async function POST(request) {
       return void 0;
     };
     var body = await request.json();
-    var studentId = body.studentId;
+    /* التحصين v3: تسليم الواجب باسم الطالب من الجلسة الموقعة —
+       body.studentId بيتتجاهل. من غير جلسة → 401. */
+    var sessStudent = "";
+    try {
+      sessStudent = await verifyStudentRequest();
+    } catch (eSess) {
+      sessStudent = "";
+    }
+    if (!sessStudent) {
+      return NextResponse.json({ error: "سجل الدخول الأول" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    }
+    var studentId = sessStudent;
     var homeworkId = body.homeworkId;
     var answers = body.answers;
     var clientAssistUses = Math.max(0, Math.min(Number(body.assistantUses) || 0, 10));

@@ -11,6 +11,7 @@ import { parseQuestions, resolveQuestionsForStudent } from "@/lib/exam-models";
 import { isWritingQuestion } from "@/lib/question-figures";
 import { notifyParentsOfResult } from "@/lib/parent-notify";
 import { countAssistantUses, assistantPenaltyFor } from "@/lib/assistant-log";
+import { verifyStudentRequest } from "@/lib/student-session";
 export const runtime = "nodejs";
 export const maxDuration = 300;
 var _examResultReady = null;
@@ -114,7 +115,18 @@ export async function POST(request) {
       return void 0;
     };
     var body = await request.json();
-    var studentId = body.studentId;
+    /* التحصين v3: تسليم الامتحان باسم الطالب من الجلسة الموقعة —
+       body.studentId بيتتجاهل. من غير جلسة → 401. */
+    var sessStudent = "";
+    try {
+      sessStudent = await verifyStudentRequest();
+    } catch (eSess) {
+      sessStudent = "";
+    }
+    if (!sessStudent) {
+      return NextResponse.json({ error: "سجل الدخول الأول" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    }
+    var studentId = sessStudent;
     var examId = body.examId;
     var answers = body.answers;
     var cheatStrikes = Math.max(0, Math.min(Number(body.cheatStrikes) || 0, 20));

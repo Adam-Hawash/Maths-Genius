@@ -35,8 +35,8 @@ function ComplaintsLink() {
       قسم الشكاوي
     </Link>;
 }
-var ADMIN_PHONE = "11111111111";
-var ADMIN_PASSWORD = "wael2026#";
+/* التحصين v3 (برومبت الأمن الحرفي): مفيش أي كلمة سر في كود المتصفح —
+   بوابة المشرفين بيتحقق منها على السيرفر عبر /api/students/supervisor-gate */
 function DeviceWarningBanner({ mode }) {
   return <div className="mb-5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex items-start gap-2.5" role="alert">
       <AlertTriangle className="h-4.5 w-4.5 text-amber-500 shrink-0 mt-0.5" />
@@ -146,13 +146,22 @@ export function LoginView() {
     var squashPw = function(v) {
       return String(v || "").replace(/\s+/g, "");
     };
-    if (studentPhone.trim() === ADMIN_PHONE && squashPw(studentPassword) === squashPw(ADMIN_PASSWORD)) {
-      toast.success("جاري تحويلك إلى لوحة تحكم المشرف...");
-      setStudentPhone("");
-      setStudentPassword("");
-      setShowAdminLogin(true);
-      setView("landing");
-      return;
+    try {
+      var gateRes = await fetch("/api/students/supervisor-gate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: studentPhone.trim(), password: squashPw(studentPassword) })
+      });
+      var gateData = await gateRes.json();
+      if (gateData && gateData.supervisor) {
+        toast.success("جاري تحويلك إلى لوحة تحكم المشرف...");
+        setStudentPhone("");
+        setStudentPassword("");
+        setShowAdminLogin(true);
+        setView("landing");
+        return;
+      }
+    } catch (gateErr) {
     }
     setStudentLoading(true);
     try {
@@ -160,7 +169,15 @@ export function LoginView() {
       var loginTimeout = setTimeout(function() {
         loginController.abort();
       }, 25e3);
-      var res = await fetch("/api/students?phone=" + encodeURIComponent(studentPhone.trim()) + "&password=" + encodeURIComponent(normPasswordInput(studentPassword)) + "&deviceId=" + encodeURIComponent(getDeviceId()) + "&deviceIds=" + encodeURIComponent(JSON.stringify(getDeviceCandidates())) + "&deviceTraits=" + encodeURIComponent(JSON.stringify(getDeviceTraits())) + "&deviceType=" + encodeURIComponent(getDeviceType()), { signal: loginController.signal, cache: "no-store" });
+      /* التحصين v3 (برومبت الأمن الحرفي البند 3): الباسورد في جسم POST
+         مش في الـ URL — عشان ما يظهرش في الـ logs ولا تاريخ المتصفح */
+      var res = await fetch("/api/students/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: loginController.signal,
+        cache: "no-store",
+        body: JSON.stringify({ phone: studentPhone.trim(), password: normPasswordInput(studentPassword), deviceId: getDeviceId(), deviceIds: getDeviceCandidates(), deviceTraits: JSON.stringify(getDeviceTraits()), deviceType: getDeviceType() })
+      });
       clearTimeout(loginTimeout);
       var data = await res.json();
       if (res.status === 403 && data.deviceBlocked) {
@@ -388,7 +405,12 @@ export function RegisterView() {
         var newStu = data && data.student;
         if (newStu && (newStu.status === "approved" || newStu.status === "paid")) {
           try {
-            var autoRes = await fetch("/api/students?phone=" + encodeURIComponent(phone.trim()) + "&password=" + encodeURIComponent(normPasswordInput(password)) + "&deviceId=" + encodeURIComponent(getDeviceId()) + "&deviceIds=" + encodeURIComponent(JSON.stringify(getDeviceCandidates())) + "&deviceTraits=" + encodeURIComponent(JSON.stringify(getDeviceTraits())) + "&deviceType=" + encodeURIComponent(getDeviceType()), { cache: "no-store" });
+            var autoRes = await fetch("/api/students/login", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              cache: "no-store",
+              body: JSON.stringify({ phone: phone.trim(), password: normPasswordInput(password), deviceId: getDeviceId(), deviceIds: getDeviceCandidates(), deviceTraits: JSON.stringify(getDeviceTraits()), deviceType: getDeviceType() })
+            });
             var autoData = await autoRes.json();
             var autoList = autoData && autoData.students || [];
             var autoStudent = null;

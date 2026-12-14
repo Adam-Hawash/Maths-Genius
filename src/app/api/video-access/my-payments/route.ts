@@ -1,14 +1,13 @@
 // @ts-nocheck
+/* مدفوعاتي — التحصين v3 (برومبت الأمن الحرفي):
+   رقم الهاتف مش إثبات هوية — studentId بيتقري من الجلسة الموقعة.
+   من غير جلسة → 401. الحقول المطلوبة فقط. */
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
-import { normPhone } from "@/lib/validate";
+import { verifyStudentRequest, verifyAdminRequest } from "@/lib/student-session";
 export async function GET(request) {
   try {
-    /* التحصين v2 (الملكية): نفس قاعدة /api/payments — كان الراوت ده
-       بيرجّع كل دفعات أي studentId من غير أي تحقق (ثغرة بتلف حد الكانونيكال).
-       دلوقتي: لازم studentId + رقم تليفون مطابق، وأقل عدد حقول،
-       وبيانات الطالب نفسه بس */
     var ownBlocked = rateLimitRequest(request, {
       key: "payments-own:ip:" + clientIp(request),
       limit: 10,
@@ -16,35 +15,31 @@ export async function GET(request) {
     });
     if (ownBlocked) return ownBlocked;
     var url = new URL(request.url);
-    var studentId = String(url.searchParams.get("studentId") || "").slice(0, 64);
-    var phone = url.searchParams.get("phone") || "";
-    var ownPhone = normPhone(phone);
-    if (!studentId || !ownPhone) {
-      return NextResponse.json({ error: "غير مصرح — مفيش هوية طالب" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    /* هوية الطالب من الجلسة — أي studentId/phone جايين من العميل بيتتجاهلوا */
+    var studentId = await verifyStudentRequest();
+    if (!studentId) {
+      var adm = "";
+      try {
+        adm = await verifyAdminRequest();
+      } catch (eA) {
+        adm = "";
+      }
+      if (!adm) {
+        return NextResponse.json({ error: "غير مصرح — مفيش هوية طالب" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+      }
+      /* الأدمن يقدر يستعلم عن طالب محدد بالـ query */
+      studentId = String(url.searchParams.get("studentId") || "").slice(0, 64);
+      if (!studentId) {
+        return NextResponse.json({ error: "studentId مطلوب" }, { status: 400, headers: { "Cache-Control": "no-store" } });
+      }
     }
     var ownRows = await db.payment.findMany({
       where: { studentId },
       orderBy: { createdAt: "desc" },
       take: 200,
-      select: { id: true, videoId: true, videoTitle: true, amount: true, status: true, method: true, receiptPath: true, createdAt: true, updatedAt: true, studentPhone: true }
+      select: { id: true, videoId: true, videoTitle: true, amount: true, status: true, method: true, receiptPath: true, createdAt: true, updatedAt: true }
     });
-    var payments = [];
-    for (var i = 0; i < ownRows.length; i++) {
-      if (normPhone(ownRows[i].studentPhone) === ownPhone) {
-        payments.push({
-          id: ownRows[i].id,
-          videoId: ownRows[i].videoId,
-          videoTitle: ownRows[i].videoTitle,
-          amount: ownRows[i].amount,
-          status: ownRows[i].status,
-          method: ownRows[i].method,
-          receiptPath: ownRows[i].receiptPath,
-          createdAt: ownRows[i].createdAt,
-          updatedAt: ownRows[i].updatedAt
-        });
-      }
-    }
-    return NextResponse.json({ payments }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ payments: ownRows }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("My payments error:", error);
     return NextResponse.json({ error: "Failed to fetch payments" }, { status: 500 });

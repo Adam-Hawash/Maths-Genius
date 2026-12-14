@@ -170,6 +170,15 @@ export function ParentPortal() {
       var res = await fetch("/api/parent/results?parentId=" + encodeURIComponent(currentParent.id) + sid, { cache: "no-store" });
       var json = await res.json();
       if (res.ok) setResults(json);
+      else if (res.status === 401) {
+        /* التحصين v3: جلسة ولي الأمر منتهية (الحسابات القديمة قبل النشر)
+           → خروج نظيف وعرض شاشة الدخول مرة واحدة */
+        try {
+          setCurrentParent(null);
+        } catch (eC) {}
+        setView("parent-login");
+        toast.info("سجل دخول تاني عادي — تحديث أمني للجلسات", { duration: 8e3 });
+      }
       else toast.error(json.error || "حصلت مشكلة في تحميل البيانات", { duration: 8e3 });
     } catch (e) {
       toast.error("حدث خطأ في الاتصال");

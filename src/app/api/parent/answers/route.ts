@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { verifyParentRequest, verifyAdminRequest } from "@/lib/student-session";
 import { db } from "@/lib/db";
 import { resolveQuestionsForStudent } from "@/lib/exam-models";
 import { normalizeCorrectKey } from "@/lib/correct-key";
@@ -57,7 +58,29 @@ function mcqAnswerText(ans, opts) {
 export async function GET(request) {
   try {
     var sp = new URL(request.url).searchParams;
-    var parentId = sp.get("parentId") || "";
+    /* التحصين v3: هوية ولي الأمر من الجلسة الموقعة — مش من الـ URL */
+    var sessParentA = "";
+    try {
+      sessParentA = await verifyParentRequest();
+    } catch (eSpA) {
+      sessParentA = "";
+    }
+    var urlParentA = sp.get("parentId") || "";
+    if (sessParentA && urlParentA && String(urlParentA) !== String(sessParentA)) {
+      return NextResponse.json({ error: "غير مصرح" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    }
+    if (!sessParentA) {
+      var admA = "";
+      try {
+        admA = await verifyAdminRequest();
+      } catch (eApA) {
+        admA = "";
+      }
+      if (!admA) {
+        return NextResponse.json({ error: "جلسة ولي الأمر منتهية — سجل دخول تاني" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+      }
+    }
+    var parentId = sessParentA || urlParentA;
     var type = String(sp.get("type") || "");
     var resultId = String(sp.get("resultId") || "");
     var studentIdParam = sp.get("studentId") || "";

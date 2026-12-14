@@ -1,4 +1,5 @@
 import { NextResponse, after } from "next/server";
+import { scrubExamLikeForStudent } from "@/lib/answer-key-scrub";
 import { db, safeWrite } from "@/lib/db";
 import { notifyStudents } from "@/lib/notify";
 import { notifyParentsOfNewContent } from "@/lib/parent-notify";
@@ -192,6 +193,12 @@ export async function GET(request) {
         } catch (sErr) {
           return e;
         }
+      });
+    }
+    if (!admin) {
+      /* التحصين v3 (برومبت الأمن الحرفي): مفتاح الإجابات ما يوصلش للطالب */
+      outExams = outExams.map(function(e) {
+        return scrubExamLikeForStudent(e);
       });
     }
     if (admin) {

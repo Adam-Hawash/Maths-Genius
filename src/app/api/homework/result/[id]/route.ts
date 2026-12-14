@@ -1,7 +1,11 @@
 // @ts-nocheck
+/* نتيجة واجب بالمعرّف — التحصين v3 (برومبت الأمن الحرفي):
+   معرّف النتيجة لوحده مش إثبات هوية — لازم جلسة الطالب صاحب النتيجة،
+   أو جلسة أدمن. لو مش مالك → 404 (إخفاء وجود المورد). */
 import { NextResponse, after } from "next/server";
 import { db } from "@/lib/db";
 import { finishPendingForHomeworkResult, verdictNeedsWork } from "@/lib/finish-pending";
+import { verifyStudentRequest, verifyAdminRequest } from "@/lib/student-session";
 export const runtime = "nodejs";
 export const maxDuration = 300;
 export async function GET(request, ctx) {
@@ -31,6 +35,25 @@ export async function GET(request, ctx) {
       return NextResponse.json({ ok: false, error: "not found" }, { status: 404 });
     }
     var row = rows[0];
+    /* التحصين v3: ملكية النتيجة — جلسة الطالب صاحبها أو جلسة أدمن.
+       لو لأ: 404 بدون أي تفاصيل. */
+    var sid = "";
+    try {
+      sid = await verifyStudentRequest();
+    } catch (eS) {
+      sid = "";
+    }
+    if (!sid || String(row.studentId) !== String(sid)) {
+      var adm = "";
+      try {
+        adm = await verifyAdminRequest();
+      } catch (eA) {
+        adm = "";
+      }
+      if (!adm) {
+        return NextResponse.json({ ok: false, error: "not found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
+      }
+    }
     var writingAnswers = [];
     try {
       if (row.writingResults) {
@@ -66,7 +89,7 @@ export async function GET(request, ctx) {
         writingGraded: gradingDone,
         hasWritingQuestions: writingAnswers.length > 0
       }
-    });
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Homework result poll error:", error);
     return NextResponse.json({ ok: false, error: "error" }, { status: 500 });

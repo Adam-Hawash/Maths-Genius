@@ -146,17 +146,28 @@ export const useAppStore = create((set) => ({
   setGalleryImages: (images) => set({ galleryImages: images }),
   pendingPaymentVideo: null,
   setPendingPaymentVideo: (v) => set({ pendingPaymentVideo: v }),
-  logout: () => set({
-    currentStudent: null,
-    currentParent: null,
-    currentAdmin: null,
-    isAdminLoggedIn: false,
-    currentView: "landing",
-    adminTab: "students",
-    studentTab: "videos",
-    showStudentLogin: false,
-    showStudentRegister: false,
-    showAdminLogin: false,
-    pendingPaymentVideo: null
-  })
+  logout: () => {
+    /* التحصين v3: مسح كوكي الجلسة الموقعة من السيرفر مع الخروج */
+    try {
+      fetch("/api/students/logout", { method: "POST" }).catch(function () {});
+    } catch (e) {}
+    try {
+      localStorage.removeItem("mg_student");
+      localStorage.removeItem("mg_parent");
+      localStorage.removeItem("mg_admin");
+    } catch (e) {}
+    set({
+      currentStudent: null,
+      currentParent: null,
+      currentAdmin: null,
+      isAdminLoggedIn: false,
+      currentView: "landing",
+      adminTab: "students",
+      studentTab: "videos",
+      showStudentLogin: false,
+      showStudentRegister: false,
+      showAdminLogin: false,
+      pendingPaymentVideo: null
+    });
+  }
 }));

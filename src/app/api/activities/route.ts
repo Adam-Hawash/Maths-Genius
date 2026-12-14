@@ -2,10 +2,25 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { pruneStudentActivity, ACTIVITY_KEEP } from "@/lib/auto-clean";
 import { verifyAdminRequest } from "@/lib/admin-session";
+import { verifyStudentRequest } from "@/lib/student-session";
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
-    const studentId = searchParams.get("studentId");
+    /* التحصين v3: سجل نشاط الطالب = نشاطه هو بس — الهوية من الجلسة الموقعة */
+    var sessStudent = "";
+    try {
+      sessStudent = await verifyStudentRequest();
+    } catch (eSess) {
+      sessStudent = "";
+    }
+    var urlStudentId = searchParams.get("studentId");
+    if (sessStudent && urlStudentId && String(urlStudentId) !== String(sessStudent)) {
+      return NextResponse.json({ error: "غير مصرح" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    }
+    if (!sessStudent && urlStudentId) {
+      return NextResponse.json({ error: "سجل الدخول الأول" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    }
+    const studentId = sessStudent || urlStudentId;
     const action = searchParams.get("action");
     const pageSize = Math.min(parseInt(searchParams.get("pageSize") || "20") || 20, ACTIVITY_KEEP);
     if (!studentId) {

@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { scrubExamLikeForStudent } from "@/lib/answer-key-scrub";
+import { verifyAdminRequest } from "@/lib/admin-session";
 import { db, safeWrite } from "@/lib/db";
 import { isAdmin } from "@/lib/video-guard-server";
 import { storeGrade } from "@/lib/grade-names";
@@ -56,6 +58,16 @@ export async function GET(_request, { params }) {
         }
       }
     } catch (e115) {
+    }
+    /* التحصين v3: مفتاح الإجابات للأدمن بس (التحقق بالجلسة الموقعة) */
+    var admSingle = "";
+    try {
+      admSingle = await verifyAdminRequest();
+    } catch (eAdm1) {
+      admSingle = "";
+    }
+    if (!admSingle) {
+      return NextResponse.json({ exam: scrubExamLikeForStudent(exam) }, { headers: { "Cache-Control": "no-store" } });
     }
     return NextResponse.json({ exam });
   } catch (error) {

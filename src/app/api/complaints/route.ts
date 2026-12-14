@@ -4,6 +4,7 @@ import { storeGrade } from "@/lib/grade-names";
 import { db, safeWrite } from "@/lib/db";
 import { ensureDeviceMessageTables } from "@/lib/device-messages";
 import { verifyAdminRequest } from "@/lib/admin-session";
+import { verifyStudentRequest } from "@/lib/student-session";
 export var maxDuration = 10;
 var tableEnsured = false;
 async function ensureComplaintTable() {
@@ -127,7 +128,21 @@ export async function GET(request) {
   try {
     await ensureComplaintTable();
     var url = new URL(request.url);
-    var studentId = cleanText(url.searchParams.get("studentId"), 64);
+    /* التحصين v3: شكاوي الطالب = شكاويه هو بس — الهوية من الجلسة الموقعة */
+    var sessStudent = "";
+    try {
+      sessStudent = await verifyStudentRequest();
+    } catch (eSess) {
+      sessStudent = "";
+    }
+    var urlStudentId = cleanText(url.searchParams.get("studentId"), 64);
+    if (sessStudent && urlStudentId && String(urlStudentId) !== String(sessStudent)) {
+      return NextResponse.json({ error: "غير مصرح" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    }
+    if (!sessStudent && urlStudentId) {
+      return NextResponse.json({ error: "سجل الدخول الأول" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    }
+    var studentId = sessStudent || urlStudentId;
     var status = cleanText(url.searchParams.get("status"), 20);
     if (!studentId) {
       var admGate = await verifyAdminRequest();

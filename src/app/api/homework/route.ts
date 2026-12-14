@@ -1,4 +1,5 @@
 import { NextResponse, after } from "next/server";
+import { scrubExamLikeForStudent } from "@/lib/answer-key-scrub";
 import { db, safeWrite } from "@/lib/db";
 import { notifyStudents } from "@/lib/notify";
 import { notifyParentsOfNewContent } from "@/lib/parent-notify";
@@ -92,11 +93,11 @@ export async function GET(request) {
       /* (2026-و55) للطالب: الجداول اللي الـ AI مجاوبها كله بتتفضى —
          الطالب هو اللي يكتب فيها، والقيم الأصلية بتفضل في الداتابيز للإدمن */
       visibleHw.map(function(h) {
-        if (!h || typeof h.questions !== "string" || h.questions.indexOf("table") === -1) return h;
+        if (!h || typeof h.questions !== "string" || h.questions.indexOf("table") === -1) return scrubExamLikeForStudent(h);
         try {
-          return Object.assign({}, h, { questions: questionsJsonForStudent(h.questions) });
+          return scrubExamLikeForStudent(Object.assign({}, h, { questions: questionsJsonForStudent(h.questions) }));
         } catch (e) {
-          return h;
+          return scrubExamLikeForStudent(h);
         }
       })
     );

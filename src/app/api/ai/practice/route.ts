@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { NextResponse } from "next/server";
+import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
 import ZAI from "z-ai-web-dev-sdk";
 import { callGemini, hasGeminiKey, parseGeminiJson } from "@/lib/gemini";
 import { generatePracticeSet, sanitizeAiPractice, matchTopicKey } from "@/lib/question-gen";

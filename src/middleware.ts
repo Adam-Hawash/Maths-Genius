@@ -55,7 +55,15 @@ export function middleware(req) {
     if ((p === "/api/admin" || p.indexOf("/api/admin/") === 0) && p !== "/api/admin/login") return forbidden();
     if (p === "/api/students" && (m === "GET" || m === "HEAD") && !req.nextUrl.searchParams.has("phone")) return forbidden();
     if (p === "/api/students/analytics") return forbidden();
-    if (p.indexOf("/api/students/") === 0 && p !== "/api/students/track-login") return forbidden();
+    /* جلسة الطالب الموقعة: login/me/logout/supervisor-gate مسارات عامة
+       (التحقق نفسه على السيرفر جوه الراوت) — باقي مسارات /api/students/* للأدمن */
+    var studentFree =
+      p === "/api/students/login" ||
+      p === "/api/students/me" ||
+      p === "/api/students/logout" ||
+      p === "/api/students/supervisor-gate" ||
+      p === "/api/students/track-login";
+    if (!studentFree && p.indexOf("/api/students/") === 0) return forbidden();
     if (p === "/api/video-progress/admin") return forbidden();
     if (p === "/api/video-access/grant") return forbidden();
     if (p === "/api/stats") return forbidden();

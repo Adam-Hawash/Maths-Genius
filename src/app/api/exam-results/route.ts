@@ -7,10 +7,32 @@ import { finishPendingForExamResult } from "@/lib/finish-pending";
 import { resolveQuestionsForStudent, splitForDisplay } from "@/lib/exam-models";
 import { gradeFallbackDecisive, quickSmartMatch } from "@/lib/smart-grader";
 import { verifyAdminRequest } from "@/lib/admin-session";
+import { verifyStudentRequest } from "@/lib/student-session";
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
+  /* التحصين v3 (برومبت الأمن الحرفي): هوية الطالب من الجلسة الموقعة —
+     query studentId بيتتجاهل للطالب. الأدمن يقدر يستعلم عن أي طالب. */
+  var sessStudent = "";
+  try {
+    sessStudent = await verifyStudentRequest();
+  } catch (eSess) {
+    sessStudent = "";
+  }
+  var admSess = "";
+  try {
+    admSess = await verifyAdminRequest();
+  } catch (eAdm) {
+    admSess = "";
+  }
+  var urlStudentId = searchParams.get("studentId");
+  if (sessStudent && !admSess && urlStudentId && String(urlStudentId) !== String(sessStudent)) {
+    return NextResponse.json({ ok: false, error: "not found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
+  }
+  if (!sessStudent && !admSess && urlStudentId) {
+    return NextResponse.json({ ok: false, error: "سجل الدخول الأول" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+  }
   const examId = searchParams.get("examId");
-  const studentId = searchParams.get("studentId");
+  const studentId = sessStudent && !admSess ? sessStudent : urlStudentId;
   if (studentId && !examId) {
     try {
       try {

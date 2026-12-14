@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { NextResponse } from "next/server";
+import { verifyStudentRequest } from "@/lib/student-session";
 import { db } from "@/lib/db";
 var _tablesReady = false;
 async function ensureSeenTable() {
@@ -15,7 +16,17 @@ async function ensureSeenTable() {
 export async function POST(req) {
   try {
     var body = await req.json();
-    var studentId = String(body.studentId || "");
+    /* التحصين v3: الطالب بيعلّم رؤية إعلاناته هو بس — من الجلسة الموقعة */
+    var sessStudent = "";
+    try {
+      sessStudent = await verifyStudentRequest();
+    } catch (eSess) {
+      sessStudent = "";
+    }
+    if (!sessStudent) {
+      return NextResponse.json({ error: "سجل الدخول الأول" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    }
+    var studentId = sessStudent;
     var infoId = String(body.infoId || "");
     if (!studentId || !infoId) return NextResponse.json({ error: "بيانات ناقصة" }, { status: 400 });
     await ensureSeenTable();

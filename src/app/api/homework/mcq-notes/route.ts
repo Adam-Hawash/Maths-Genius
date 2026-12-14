@@ -1,11 +1,19 @@
 // @ts-nocheck
 import { NextResponse } from "next/server";
+import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
 import { db } from "@/lib/db";
 import { generateMcqNotes, mcqNoteKey } from "@/lib/mcq-notes";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 export async function POST(request) {
   try {
+    /* التحصين v3: تحديد المعدّل على مسارات الـ AI — حماية التكلفة من الإساءة */
+    var rlBlocked = rateLimitRequest(request, {
+      key: "hw-mcq-notes:ip:" + clientIp(request),
+      limit: 10,
+      message: "طلبات كتيرة على المساعد الذكي — استنى دقيقة"
+    });
+    if (rlBlocked) return rlBlocked;
     var body = await request.json();
     var resultId = String(body.resultId || "");
     var rawItems = Array.isArray(body.items) ? body.items : [];

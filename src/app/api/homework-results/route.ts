@@ -5,6 +5,7 @@ import { gradesLookPending, questionsHaveWriting } from "@/lib/regrade-core";
 import { finishPendingForHomeworkResult, verdictNeedsWork } from "@/lib/finish-pending";
 import { normalizeCorrectKey } from "@/lib/correct-key";
 import { verifyAdminRequest } from "@/lib/admin-session";
+import { verifyStudentRequest } from "@/lib/student-session";
 function lookupByOrigIdx(ans, idx) {
   try {
     if (Array.isArray(ans)) return ans[idx];
@@ -35,7 +36,32 @@ function wsReviewFields(q, origIdx, studentAns) {
 export async function GET(request) {
   try {
     var url = new URL(request.url);
-    var studentId = url.searchParams.get("studentId");
+    /* التحصين v3 (برومبت الأمن الحرفي): هوية الطالب من الجلسة الموقعة —
+       query studentId بيتتجاهل للطالب. الأدمن يقدر يستعلم عن أي طالب. */
+    var sessStudent = "";
+    try {
+      sessStudent = await verifyStudentRequest();
+    } catch (eSess) {
+      sessStudent = "";
+    }
+    var admSess = "";
+    try {
+      admSess = await verifyAdminRequest();
+    } catch (eAdm) {
+      admSess = "";
+    }
+    var urlStudentId = url.searchParams.get("studentId");
+    var studentId = sessStudent && !admSess ? sessStudent : urlStudentId;
+    if (sessStudent && !admSess) {
+      /* الطالب: بياناته هو بس — أي معرّف تاني في الـ query بيرجّع 404 */
+      if (urlStudentId && String(urlStudentId) !== String(sessStudent)) {
+        return NextResponse.json({ ok: false, error: "not found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
+      }
+      studentId = sessStudent;
+    } else if (!sessStudent && !admSess && urlStudentId) {
+      /* من غير جلسة: مفيش قراءة بيانات أي طالب — 401 (برومبت الأمن الحرفي) */
+      return NextResponse.json({ ok: false, error: "سجل الدخول الأول" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    }
     var homeworkId = url.searchParams.get("homeworkId");
     if (homeworkId) {
       if (!studentId) {
@@ -104,6 +130,10 @@ export async function GET(request) {
       }
       var studentCheckMode = false;
       if (studentId) {
+        /* ملكية النتيجة: الطالب بجلسته يشوف نتيجته هو فقط */
+        if (sessStudent && !admSess && String(studentId) !== String(sessStudent)) {
+          return NextResponse.json({ ok: false, error: "not found" }, { status: 404, headers: { "Cache-Control": "no-store" } });
+        }
         studentCheckMode = true;
         rawResults = (rawResults || []).filter(function(r2) {
           return String(r2.studentId) === String(studentId);
@@ -173,6 +203,10 @@ export async function GET(request) {
       for (var ri = 0; ri < rawResults.length; ri++) {
         var r = rawResults[ri];
         var student = studentMap[r.studentId] || {};
+        if (sessStudent && !admSess) {
+          /* الطالب بيشوف نتيجته من غير رقم تليفون */
+          student = { name: student.name || "", phone: "", grade: student.grade || "" };
+        }
         var studentAns = {};
         try {
           if (r.answers) {

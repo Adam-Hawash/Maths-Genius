@@ -1,20 +1,34 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { isAdmin, getStudentAnyStatus, computePlayback, safeThumb } from "@/lib/video-guard-server";
+import { verifyStudentRequest, verifyAdminRequest } from "@/lib/student-session";
 import { collectMediaIds, deleteMediaByIds } from "@/lib/media-cleanup";
 export const dynamic = "force-dynamic";
 export async function GET(req, { params }) {
   try {
     const { id } = await params;
     const { searchParams } = new URL(req.url);
-    const studentId = searchParams.get("studentId");
-    const adminId = searchParams.get("adminId");
     const video = await db.video.findUnique({ where: { id } });
     if (!video) {
       return NextResponse.json({ error: "الفيديو غير موجود" }, { status: 404 });
     }
-    const admin = await isAdmin(adminId);
-    const student = admin ? null : await getStudentAnyStatus(studentId);
+    /* التحصين v3 (برومبت الأمن الحرفي): استحقاق الفيديو المدفوع بيتحسب
+       من حساب الطالب الحقيقي المرتبط بالجلسة — مش من studentId في الـ query */
+    var sessStudent = "";
+    try {
+      sessStudent = await verifyStudentRequest();
+    } catch (eS) {
+      sessStudent = "";
+    }
+    var admin = false;
+    try {
+      admin = !!(await verifyAdminRequest());
+    } catch (eA) {
+      admin = false;
+    }
+    if (!admin) admin = !!(await isAdmin(searchParams.get("adminId")));
+    const studentId = admin ? searchParams.get("studentId") : sessStudent;
+    const student = admin ? null : (sessStudent ? await getStudentAnyStatus(sessStudent) : null);
     if (!admin && !student) {
       const isFree = !video.price || Number(video.price) <= 0;
       if (!isFree) {

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { isAdmin, verifyVideoToken } from "@/lib/video-guard-server";
+import { verifyStudentRequest } from "@/lib/student-session";
+import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
 export async function DELETE(request, { params }) {
   try {
     var { id } = await params;
@@ -33,6 +35,59 @@ export async function GET(request, { params }) {
     if (!meta || !Number(meta.L)) {
       return NextResponse.json({ error: "File not found" }, { status: 404 });
     }
+    /* التحصين v3 (برومبت الأمن الحرفي البند 1): إيصالات الدفع وصور إجابات
+       الواجبات = ملفات خاصة — معرّف الملف السري مش كافي للحماية.
+       المطلوب: جلسة أدمن، أو جلسة الطالب صاحب الملف.
+       باقي الفئات (صور الدروس/الميندماب/الجاليري/الكتب) = عامة زي ما هي. */
+    var privCat = String(meta.category || "");
+    var privKind = privCat === "payment-receipt" ? "receipt" : privCat === "homework-answers" ? "hw" : "";
+    if (privKind) {
+      var flBlocked = rateLimitRequest(request, {
+        key: "files-priv:ip:" + clientIp(request),
+        limit: 30,
+        message: "طلبات كتيرة — استنى دقيقة"
+      });
+      if (flBlocked) return flBlocked;
+      var adminOkPriv = false;
+      try {
+        adminOkPriv = !!(await isAdmin(searchParams.get("adminId")));
+      } catch (eAdmP) {
+        adminOkPriv = false;
+      }
+      if (!adminOkPriv) {
+        var sidPriv = "";
+        try {
+          sidPriv = await verifyStudentRequest();
+        } catch (eSidP) {
+          sidPriv = "";
+        }
+        var ownerOk = false;
+        if (sidPriv) {
+          try {
+            if (privKind === "receipt") {
+              var ownPay = await db.payment.findFirst({
+                where: { studentId: sidPriv, receiptPath: { contains: id } },
+                select: { id: true }
+              });
+              ownerOk = !!ownPay;
+            } else {
+              var ownHwRows = await db.$queryRawUnsafe(
+                "SELECT id FROM HomeworkResult WHERE studentId = ? AND (answers LIKE ? OR writingResults LIKE ?) LIMIT 1",
+                sidPriv,
+                "%" + id + "%",
+                "%" + id + "%"
+              ) || [];
+              ownerOk = !!(ownHwRows && ownHwRows.length);
+            }
+          } catch (eOwn) {
+            ownerOk = false;
+          }
+        }
+        if (!ownerOk) {
+          return NextResponse.json({ error: "غير مصرح — الملف ده بتاعك بس" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+        }
+      }
+    }
     var dataLen = Number(meta.L);
     var tail64 = String(meta.tail || "");
     var padCount = 0;
@@ -54,7 +109,7 @@ export async function GET(request, { params }) {
       const token = searchParams.get("token");
       const reqId = searchParams.get("req") || "";
       const adminId = searchParams.get("adminId") || "";
-      const tokenOk = token ? verifyVideoToken(token, id, reqId) : false;
+      const tokenOk = token ? !!(await verifyVideoToken(token, id, reqId)) : false;
       const adminOk = adminId ? await isAdmin(adminId) : false;
       var isPublicConfigVideo = false;
       try {
@@ -146,7 +201,7 @@ export async function GET(request, { params }) {
       headers: {
         "Content-Type": contentType,
         "Content-Disposition": disposition,
-        "Cache-Control": String(contentType).startsWith("video/") ? "private, no-store" : "public, max-age=31536000, immutable",
+        "Cache-Control": String(contentType).startsWith("video/") || privKind ? "private, no-store" : "public, max-age=31536000, immutable",
         "Accept-Ranges": "bytes"
       }
     });

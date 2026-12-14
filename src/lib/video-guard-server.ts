@@ -1,19 +1,67 @@
 import crypto from "crypto";
 import { db } from "@/lib/db";
 import { verifyAdminRequest } from "@/lib/admin-session";
-const TOKEN_SECRET = process.env.VIDEO_TOKEN_SECRET || "vguard-9f2k-stable-2026";
-export function signVideoToken(mediaId, requesterId, ttlSeconds = 60 * 60 * 2) {
+/* التحصين v3 (برومبت الأمن الحرفي البند 4): مفيش سر افتراضي ثابت في الكود —
+   القيمة الثابتة القديمة كانت تعني أي حد يقرأ الكود العام يقدر يزوّر
+   توكنات تشغيل الفيديو. الترتيب: VIDEO_TOKEN_SECRET من البيئة (>=16) →
+   سر عشوائي لكل منصة في SiteConfig (يتولد مرة واحدة) → سر عشوائي مؤقت
+   للعملية (أول بأمان — التوكنات تتلغي عند إعادة التشغيل بس ما تبقاش متوقعة).
+   التدوير: غيّر متغير البيئة وامسح مفتاح video_token_secret من SiteConfig
+   — كل التوكنات القديمة تنتلغي فورًا (الطلاب يعيدوا فتح الفيديو عادي). */
+var _videoSecretChecked = false;
+var _videoProcSecret = "";
+async function loadVideoSecret(): Promise<string> {
+  try {
+    var row: any = null;
+    try {
+      row = await db.siteConfig.findUnique({ where: { key: "video_token_secret" } });
+    } catch (e0) {
+      row = null;
+    }
+    if (row && row.value && String(row.value).length >= 32) return String(row.value);
+    var rnd = crypto.randomBytes(32).toString("hex");
+    try {
+      await db.siteConfig.create({ data: { key: "video_token_secret", value: rnd } });
+    } catch (e1) {
+      try {
+        await db.siteConfig.update({ where: { key: "video_token_secret" }, data: { value: rnd } });
+      } catch (e2) {
+      }
+    }
+    return rnd;
+  } catch (e) {
+    return "";
+  }
+}
+async function videoTokenSecret(): Promise<string> {
+  var envSecret = String(process.env.VIDEO_TOKEN_SECRET || "");
+  if (envSecret.length >= 16) return envSecret;
+  if (!_videoSecretChecked) {
+    _videoSecretChecked = true;
+    var fromDb = await loadVideoSecret();
+    if (fromDb) {
+      _videoProcSecret = fromDb;
+      return fromDb;
+    }
+  }
+  if (_videoProcSecret && _videoProcSecret.length >= 32) return _videoProcSecret;
+  _videoProcSecret = crypto.randomBytes(32).toString("hex");
+  return _videoProcSecret;
+}
+export async function signVideoToken(mediaId, requesterId, ttlSeconds = 60 * 60 * 2) {
+  const secret = await videoTokenSecret();
   const payload = { f: mediaId, s: requesterId, exp: Date.now() + ttlSeconds * 1e3 };
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const sig = crypto.createHmac("sha256", TOKEN_SECRET).update(body).digest("base64url");
+  const sig = crypto.createHmac("sha256", secret).update(body).digest("base64url");
   return body + "." + sig;
 }
-export function verifyVideoToken(token, mediaId, requesterId) {
+export async function verifyVideoToken(token, mediaId, requesterId) {
   if (!token) return false;
+  const secret = await videoTokenSecret();
   const parts = String(token).split(".");
   if (parts.length !== 2) return false;
   const [body, sig] = parts;
-  const expected = crypto.createHmac("sha256", TOKEN_SECRET).update(body).digest("base64url");
+  const expected = crypto.createHmac("sha256", secret).update(body).digest("base64url");
   if (sig.length !== expected.length) return false;
   try {
     if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return false;

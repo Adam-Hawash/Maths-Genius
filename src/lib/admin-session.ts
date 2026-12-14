@@ -59,7 +59,12 @@ export async function getSessionSecret() {
     }
     return rnd;
   } catch (e) {
-    return crypto.createHash("sha256").update(String(process.env.DATABASE_URL || process.env.TURSO_DATABASE_URL || "mg") + ":mg-admin-session").digest("hex");
+    /* التحصين v3 (برومبت الأمن الحرفي البند 4): الرد الاحتياطي القديم كان
+       بياخد سر من DATABASE_URL — قيمة متوقعة. بدلها: سر عشوائي مؤقت
+       للعملية (أول بأمان — الجلسات تتلغي عند إعادة التشغيل، وما بتبقاش
+       قيمة عامة أو متوقعة أبدًا). فضّل ضبط ADMIN_SESSION_SECRET في
+       إعدادات البيئة عشان الجلسات تعبر إعادة التشغيل. */
+    return crypto.randomBytes(32).toString("hex");
   }
 }
 export function createAdminToken(adminId, secret) {

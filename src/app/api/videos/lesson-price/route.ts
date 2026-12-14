@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { verifyAdminRequest } from "@/lib/admin-session";
 export const runtime = "nodejs";
 var _columnsHealed = false;
 async function healVideoColumns() {
@@ -24,6 +25,16 @@ async function healVideoColumns() {
 }
 export async function POST(request) {
   try {
+    /* التحصين v3: تغيير أسعار الدروس = أدمن بجلسة موقعة فقط */
+    var adm = "";
+    try {
+      adm = await verifyAdminRequest();
+    } catch (eA) {
+      adm = "";
+    }
+    if (!adm) {
+      return NextResponse.json({ error: "غير مصرح" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    }
     const body = await request.json();
     const groupKey = String(body.groupKey || "");
     const videoId = String(body.videoId || "");

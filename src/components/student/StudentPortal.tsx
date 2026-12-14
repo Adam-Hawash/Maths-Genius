@@ -97,13 +97,52 @@ export function StudentPortal() {
   return <StudentPortalInner />;
 }
 function StudentPortalInner() {
-  const { currentStudent, logout } = useAppStore();
+  const { currentStudent, logout, setCurrentStudent } = useAppStore();
   const T = useT();
   const [dashboardData, setDashboardData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showFullPortal, setShowFullPortal] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const [activeTab, setActiveTab] = useState("videos");
+  /* التحصين v3 (برومبت الأمن الحرفي البند 1): الجلسة الموقعة هي مصدر
+     الهوية — عند الإقلاع بنتأكد إن كوكي الجلسة صالح. الحسابات القديمة
+     اللي اتعملت قبل التحصين (localStorage من غير كوكي) بتاخد رسالة
+     نظيفة تعمل بيها دخول مرة واحدة بس، ومن غير ما الصفحة تبوظ. */
+  const [sessionChecked, setSessionChecked] = useState(false);
+  useEffect(function() {
+    var alive = true;
+    (async function() {
+      try {
+        var r = await fetch("/api/students/me", { cache: "no-store" });
+        if (r.ok) {
+          var d = await r.json();
+          if (alive && d && d.student && currentStudent && d.student.id === currentStudent.id) {
+            /* الجلسة صالحة — حدّث النسخة المحلية من غير كلمة السر */
+            setCurrentStudent(d.student);
+          } else if (alive && d && d.student && !currentStudent) {
+            setCurrentStudent(d.student);
+          } else if (alive && d && d.student && currentStudent && d.student.id !== currentStudent.id) {
+            /* جلسة حساب تاني — الجلسة هي الفيصل */
+            setCurrentStudent(d.student);
+          }
+        } else if (r.status === 401 && alive && currentStudent) {
+          try {
+            localStorage.removeItem("mg_student");
+          } catch (eL) {}
+          setCurrentStudent(null);
+          try {
+            var toastMod = await import("sonner");
+            toastMod.toast.info("سجل دخول تاني عادي — تحديث أمني للجلسات (مرة واحدة بس)", { duration: 8e3 });
+          } catch (eT) {}
+        }
+      } catch (e) {
+      }
+      if (alive) setSessionChecked(true);
+    })();
+    return function() {
+      alive = false;
+    };
+  }, []);
   useEffect(function() {
     try {
       var rawM = sessionStorage.getItem("mg_active_solve");

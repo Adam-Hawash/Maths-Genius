@@ -1,8 +1,22 @@
+// @ts-nocheck
+/* تقدم الفيديو — التحصين v3 (برومبت الأمن الحرفي):
+   studentId بيتقري من الجلسة الموقعة على السيرفر — مش من الـ query
+   ولا جسم الطلب. الأدمن بجلسة موقعة يقدر يقرأ تقدم أي طالب بالـ query.
+   من غير جلسة → 401. */
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { requireStudentOrAdmin } from "@/lib/student-session";
 export async function GET(request) {
   try {
-    const studentId = request.nextUrl.searchParams.get("studentId");
+    var who = await requireStudentOrAdmin();
+    if (who.unauthorized) {
+      return NextResponse.json({ error: "سجل الدخول الأول" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    }
+    var studentId = who.studentId || "";
+    /* الأدمن يقدر يحدد الطالب بالـ query — الطالب بيقرأ بياناته هو بس */
+    if (who.admin) {
+      studentId = request.nextUrl.searchParams.get("studentId") || "";
+    }
     if (!studentId) return NextResponse.json({ error: "studentId required" }, { status: 400 });
     const videoId = request.nextUrl.searchParams.get("videoId");
     const progress = await db.videoProgress.findMany({
@@ -21,7 +35,7 @@ export async function GET(request) {
         });
       }
     }
-    return NextResponse.json({ progress });
+    return NextResponse.json({ progress }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Video progress fetch error:", error);
     return NextResponse.json({ error: "Failed to fetch progress" }, { status: 500 });
@@ -29,12 +43,19 @@ export async function GET(request) {
 }
 export async function POST(request) {
   try {
-    const { studentId, videoId, watchedSeconds, totalSeconds } = await request.json();
+    var who = await requireStudentOrAdmin();
+    if (who.unauthorized) {
+      return NextResponse.json({ error: "سجل الدخول الأول" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    }
+    var body = await request.json();
+    /* هوية الطالب من الجلسة — أي studentId جاي من العميل بيتتجاهل */
+    var studentId = who.studentId || String(body.studentId || "");
+    var videoId = body.videoId;
     if (!studentId || !videoId) {
       return NextResponse.json({ error: "studentId and videoId required" }, { status: 400 });
     }
-    var safeTotal = Math.max(Number(totalSeconds) || 0, 0);
-    var safeWatched = Math.max(Number(watchedSeconds) || 0, 0);
+    var safeTotal = Math.max(Number(body.totalSeconds) || 0, 0);
+    var safeWatched = Math.max(Number(body.watchedSeconds) || 0, 0);
     var endedMarker = safeWatched >= 999e3;
     if (safeTotal > 86400) safeTotal = 86400;
     if (safeTotal > 0 && safeWatched > safeTotal) safeWatched = safeTotal;
@@ -74,12 +95,9 @@ export async function POST(request) {
         completed
       }
     });
-    return NextResponse.json({ progress, completed });
+    return NextResponse.json({ progress, completed }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Video progress save error:", error);
     return NextResponse.json({ error: "Failed to save progress" }, { status: 500 });
   }
-}
-export async function ADMIN_GET(request) {
-  return GET(request);
 }

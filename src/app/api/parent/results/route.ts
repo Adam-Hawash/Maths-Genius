@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { verifyParentRequest, verifyAdminRequest } from "@/lib/student-session";
 import { db } from "@/lib/db";
 import { resolveParentStudent } from "@/lib/parent-students";
 var parentDdlDone = null;
@@ -21,8 +22,30 @@ function ensureParentTable() {
 export async function GET(request) {
   try {
     var searchParams = new URL(request.url).searchParams;
-    var parentId = searchParams.get("parentId") || "";
+    /* التحصين v3 (برومبت الأمن الحرفي البند 1): parentId في الـ URL كان
+       Bearer token لا ينتهي — الهوية دلوقتي من الجلسة الموقعة (كوكي
+       HttpOnly). query parentId بيتقبل بس لو مطابق للجلسة أو من أدمن. */
+    var sessParentR = "";
+    try {
+      sessParentR = await verifyParentRequest();
+    } catch (eSpR) {
+      sessParentR = "";
+    }
+    var admParentR = "";
+    try {
+      admParentR = await verifyAdminRequest();
+    } catch (eApR) {
+      admParentR = "";
+    }
+    var urlParentR = searchParams.get("parentId") || "";
+    var parentId = sessParentR || urlParentR;
     var studentIdParam = searchParams.get("studentId") || "";
+    if (sessParentR && urlParentR && String(urlParentR) !== String(sessParentR)) {
+      return NextResponse.json({ error: "غير مصرح" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    }
+    if (!sessParentR && !admParentR && urlParentR) {
+      return NextResponse.json({ error: "جلسة ولي الأمر منتهية — سجل دخول تاني" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    }
     if (!parentId) {
       return NextResponse.json({ error: "طلب ناقص" }, { status: 400 });
     }

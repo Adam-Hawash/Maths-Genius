@@ -46,8 +46,6 @@ const BAN_KEY = "dv_guard_banned";
 const WARN_KEY = "dv_guard_warned";
 const TAB_LOCK_KEY = "dv_guard_tab_locked";
 const COOKIE_KEY = "dv_guard_banned_c";
-const IDB_NAME = "dv-guard-db";
-const IDB_STORE = "flags";
 const COUNTDOWN_SECONDS = 8;
 const TICK_MS = 1200;
 const CONSOLE_PROBE_EVERY = 5;
@@ -58,7 +56,7 @@ export function DevToolsGuard() {
 
     var done = false;
     var warnActive = false;
-    var warnedEver = false;
+    var sessionLocked = false;
     var cleanStreak = 0;
     var tickCount = 0;
     var deadline = 0;
@@ -119,7 +117,7 @@ export function DevToolsGuard() {
           if (done && !document.getElementById("dv-guard")) {
             var o2 = ensureOverlay();
             o2.innerHTML =
-              '<div style="max-width:560px;display:flex;flex-direction:column;align-items:center;gap:16px"><div style="font-size:60px;line-height:1">⛔</div><div style="font-size:26px;font-weight:900">اتقفل الدخول للمنصة</div><div style="font-size:14px;color:#d4d4d8;line-height:1.9">الجهاز ده اتحظر من المنصة وده مكان دايم.</div></div>';
+              '<div style="max-width:560px;display:flex;flex-direction:column;align-items:center;gap:16px"><div style="font-size:60px;line-height:1">⛔</div><div style="font-size:26px;font-weight:900">اتقفل الدخول للمنصة</div><div style="font-size:14px;color:#d4d4d8;line-height:1.9">اقفل أدوات المطوّر وقولّي للمنصة تفضل — التحذير ده مؤقت والحماية الحقيقية على السيرفر.</div></div>';
           }
         });
         mo.observe(document.documentElement, { childList: true, subtree: true });
@@ -135,67 +133,13 @@ export function DevToolsGuard() {
           "background:#7f1d1d;color:#fecaca;font-size:22px;font-weight:900;padding:10px 18px;border-radius:8px"
         );
         console.log(
-          "%cأدوات المطوّر ممنوعة على المنصة — أي طلب بيانات من الكونسول بيرجّع Forbidden (403) وما بينفّذش أصلًا، والمسارات المجهولة بترجّع المسار غير موجود (404). وفتح الأدوات بيبدأ العدّاد — لو خلص هيبقى الجهاز محظور نهائيًا.",
+          "%cأدوات المطوّر ممنوعة على المنصة — أي طلب بيانات من الكونسول بيرجّع Forbidden (403) وما بينفّذش أصلًا، والمسارات المجهولة بترجّع المسار غير موجود (404). وفتح الأدوات بيبدأ العدّاد — والمنصة بترجع عادية أول ما تقفل الأدوات.",
           "color:#fca5a5;font-size:13px;font-weight:700;line-height:1.9"
         );
       } catch (e) {}
     }
 
-    /* ===== التخزين الدائم للجهاز ===== */
-    function setCookieBan() {
-      try {
-        document.cookie = COOKIE_KEY + "=1; path=/; max-age=31536000; SameSite=Lax";
-      } catch (e) {}
-    }
-    function hasCookieBan() {
-      try {
-        return document.cookie.indexOf(COOKIE_KEY + "=1") !== -1;
-      } catch (e) {
-        return false;
-      }
-    }
-    function idbFlagSet() {
-      try {
-        var req = indexedDB.open(IDB_NAME, 1);
-        req.onupgradeneeded = function () {
-          try {
-            req.result.createObjectStore(IDB_STORE);
-          } catch (e) {}
-        };
-        req.onsuccess = function () {
-          try {
-            var tx = req.result.transaction(IDB_STORE, "readwrite");
-            tx.objectStore(IDB_STORE).put("1", "banned");
-          } catch (e) {}
-        };
-      } catch (e) {}
-    }
-    function idbFlagRead(cb: (v: boolean) => void) {
-      try {
-        var req = indexedDB.open(IDB_NAME, 1);
-        req.onsuccess = function () {
-          try {
-            var tx = req.result.transaction(IDB_STORE, "readonly");
-            var g = tx.objectStore(IDB_STORE).get("banned");
-            g.onsuccess = function () {
-              cb(!!g.result);
-            };
-            g.onerror = function () {
-              cb(false);
-            };
-          } catch (e) {
-            cb(false);
-          }
-        };
-        req.onerror = function () {
-          cb(false);
-        };
-      } catch (e) {
-        cb(false);
-      }
-    }
-
-    /* ===== هوية الجهاز + البلاغ للسيرفر ===== */
+/* ===== هوية الجهاز + فحص حظر السيرفر ===== */
     function readStudentId() {
       try {
         for (var i = 0; i < localStorage.length; i++) {
@@ -212,21 +156,9 @@ export function DevToolsGuard() {
       } catch (e) {}
       return "";
     }
-    function reportStrike(offense: number) {
-      try {
-        var payload: any = { offense: offense, studentId: readStudentId() };
-        try {
-          payload.candidates = getDeviceCandidates();
-          payload.deviceId = getDeviceId();
-        } catch (e) {}
-        fetch("/api/security/devtools-strike", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-          keepalive: true,
-        }).catch(function () {});
-      } catch (e) {}
-    }
+    /* التحصين v3: مفيش بلاغات حظر للسيرفر من المتصفح أبدًا —
+       البلاغ القديم كان بيحظر حسابات بأخطاء كشف كاذبة.
+       المسار نفسه على السيرفر بقى تسجيل تلميح فقط من غير ضرر. */
     function checkServerBan() {
       try {
         var payload: any = {};
@@ -288,40 +220,19 @@ export function DevToolsGuard() {
       tickTimer = setInterval(tick, TICK_MS);
     }
 
-    function clearSessions() {
-      try {
-        var kill = [];
-        for (var i = 0; i < localStorage.length; i++) {
-          var k = localStorage.key(i) || "";
-          if (k === "ln" || /student|parent/i.test(k)) kill.push(k);
-        }
-        for (var j = 0; j < kill.length; j++) localStorage.removeItem(kill[j]);
-      } catch (e) {}
-    }
     function pausePlayer() {
       try {
         window.dispatchEvent(new CustomEvent("mg_guard_pause"));
       } catch (e) {}
     }
 
+    /* التحصين v3 (برومبت الأمن الحرفي البند 2): العقوبة بقت غير مدمّرة —
+       شاشة سودة مؤقتة في الجلسة بس، وبتقفل أدوات المطوّر المنصة بترجع.
+       - مفيش حظر دائم على الجهاز (localStorage/cookie/IndexedDB) ✓
+       - مفيش مسح جلسة الطالب (clearSessions اتشالت) ✓
+       - مفيش بلاغ حظر للسيرفر (البلاغ ما يضرش حساب أبدًا) ✓ */
     function punish() {
-      if (adminSess) {
-        /* جهاز الأدمن الموثق — سودة داخل الجلسة بس، من غير تخزين
-           ولا مسح جلسات ولا بلاغ: المستر ما يقفلش نفسه بالغلط */
-        pausePlayer();
-        renderFinal();
-        return;
-      }
-      try {
-        localStorage.setItem(BAN_KEY, "1");
-      } catch (e) {}
-      try {
-        sessionStorage.setItem(TAB_LOCK_KEY, "1");
-      } catch (e) {}
-      setCookieBan();
-      idbFlagSet();
-      clearSessions();
-      reportStrike(2);
+      sessionLocked = true;
       pausePlayer();
       renderFinal();
     }
@@ -361,27 +272,15 @@ export function DevToolsGuard() {
         }
         return;
       }
-      try {
-        warnedEver = localStorage.getItem(WARN_KEY) === "1";
-      } catch (e) {
-        warnedEver = false;
-      }
-      if (warnedEver) {
-        printForbidden();
-        punish();
-        return;
-      }
-      if (!warnActive) {
-        try {
-          localStorage.setItem(WARN_KEY, "1");
-        } catch (e) {}
+      /* التحصين v3: مفيش ذاكرة حظر دائمة — كل كشف يبدأ عدّاد تحذير،
+         ولو العد خلص والجهاز شاشة سودة مؤقتة لحد ما الأدوات تتقفل */
+      if (!warnActive && !sessionLocked) {
         warnActive = true;
         startCountdown();
         renderWarning(COUNTDOWN_SECONDS);
         printForbidden();
         pausePlayer();
-        reportStrike(1);
-      } else {
+      } else if (!sessionLocked) {
         var rem = remainingSeconds();
         if (rem <= 0) {
           punish();
@@ -535,28 +434,34 @@ export function DevToolsGuard() {
           removeOverlay();
         }
       }
+      /* التحصين v3: الشاشة السودة مؤقتة — أدوات المطوّر اتقفلت؟ المنصة بترجع.
+         (الحظر الدائم اتشال تمامًا بطلب برومبت الأمن — الحماية الحقيقية
+         على السيرفر: جلسة موقعة + Forbidden على كل نداء الكونسول) */
+      if (sessionLocked && !open && done) {
+        sessionLocked = false;
+        done = false;
+        removeOverlay();
+        printForbidden();
+      }
       if (warnActive && !document.getElementById("dv-guard")) {
         renderWarning(remainingSeconds());
       }
     }
 
-    /* ===== الإقلاع ===== */
-    var banned = false;
+    /* ===== الإقلاع =====
+       التحصين v3: مفيش حظر محلي دائم — الأعلام القديمة اللي كانت بتتحط
+       من الحارس البايظ بيتتجاهلها تمامًا (المنصة ترجع تشتغل لأي جهاز
+       اتحظر بالغلط من غير ما نلمس بيانات الإنتاج). القرار الباقي للسيرفر. */
     try {
-      banned = localStorage.getItem(BAN_KEY) === "1";
-    } catch (e) {}
+      localStorage.removeItem(BAN_KEY);
+      sessionStorage.removeItem(TAB_LOCK_KEY);
+    } catch (eL) {}
     try {
-      if (sessionStorage.getItem(TAB_LOCK_KEY) === "1") banned = true;
-    } catch (e) {}
-    if (hasCookieBan()) banned = true;
-    if (banned) {
-      renderFinal();
-      idbFlagRead(function (v) {
-        if (v && !done) renderFinal();
-      });
-    }
-    /* فحص السيرفر دايمًا: بيتسلح الحارس بعد الرد + جهاز الأدمن الموثق
-       بيتنضف أي حظر قديم بالغلط ويرجع شغال (reviveAfterBan) */
+      document.cookie = COOKIE_KEY + "=; path=/; max-age=0";
+    } catch (eC) {}
+    /* فحص السيرفر دايمًا: حظر الجهاز المسجل من قبل في الإنتاج لسه بيقرأ
+       من DeviceBan (فك الحظر الجماعي محتاج موافقة المستر)، وجهاز الأدمن
+       الموثق بيتنضف أي حظر قديم بالغلط ويرجع شغال (reviveAfterBan) */
     checkServerBan();
     blockKeys();
     startWorker();

@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { notifyStudents } from "@/lib/notify";
 import { notifyParentOfPendingReminder } from "@/lib/parent-notify";
-var CRON_KEY = "MG-rm2026-9f4kz27";
+/* التحصين v3 (برومبت الأمن الحرفي البند 4): مفيش مفتاح ثابت في الكود —
+   المفتاح من متغير البيئة CRON_KEY. من غيره: المسار بيرجّع 403 دايمًا
+   (يفشل بأمان). لتفعيل التنبيهات المجدولة: ضبط CRON_KEY في إعدادات
+   البيئة وتحديث رابط الكرون في الاستضافة بنفس القيمة. */
+var CRON_KEY = String(process.env.CRON_KEY || "");
 var MAX_REMINDERS_PER_RUN = 300;
 var _rsTableReady = false;
 async function ensureReminderSentTable(force) {
@@ -152,7 +156,8 @@ export async function GET(request) {
   try {
     var url = new URL(request.url);
     var key = String(url.searchParams.get("key") || "");
-    if (key !== CRON_KEY) {
+    /* فشل بأمان: من غير مفتاح في البيئة المسار مرفوض دايمًا */
+    if (!CRON_KEY || key !== CRON_KEY) {
       return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 403 });
     }
     await ensureReminderSentTable();

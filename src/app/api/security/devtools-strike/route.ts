@@ -1,46 +1,28 @@
+// @ts-nocheck
+/* بلاغ حارس أدوات المطوّر — التحصين v3 (برومبت الأمن الحرفي البند 2):
+   «عطّل فورًا في الكود أي حظر حساب أو جهاز أو فرض إعادة تعيين كلمة
+   المرور بناءً فقط على كشف DevTools أو بلاغ العميل».
+   البلاغ ده مصدره المتصفح — مش أساس لأي إجراء يضر حسابًا.
+   المطلق هنا: تسجيل في AuditLog للتلميح فقط، من غير:
+   - حظر حساب (status=banned) ✓ اتشال
+   - فرض mustResetPassword ✓ اتشال
+   - حظر جهاز في DeviceBan ✓ اتشال
+   التحذير في الواجهة فضل موجود (عدّاد + شاشة سودة مؤقتة في الجلسة)
+   لكنه غير مدمّر — وبتقفل أدوات المطوّر المنصة بترجع زي ما كانت.
+   الجلسات القديمة اللي اتحظرت قبل التحصين ده لسه موجودة في الداتا —
+   فك الحظر الجماعي محتاج موافقة المستر (خطة معالجة في تقرير المراجعة). */
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { verifyAdminRequest } from "@/lib/admin-session";
 export const runtime = "nodejs";
 var strikeLog = {};
 var auditTableChecked = false;
-var banTableChecked = false;
 async function ensureAuditLog() {
   if (auditTableChecked) return;
   auditTableChecked = true;
   try {
     await db.$executeRawUnsafe(
       "CREATE TABLE IF NOT EXISTS AuditLog (id TEXT PRIMARY KEY, actor TEXT DEFAULT '', actorId TEXT DEFAULT '', action TEXT DEFAULT '', target TEXT DEFAULT '', ip TEXT DEFAULT '', details TEXT DEFAULT '', createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)"
-    );
-  } catch (e) {
-  }
-}
-async function ensureDeviceBanTable() {
-  if (banTableChecked) return;
-  banTableChecked = true;
-  try {
-    await db.$executeRawUnsafe(
-      "CREATE TABLE IF NOT EXISTS DeviceBan (id TEXT PRIMARY KEY, deviceId TEXT DEFAULT '', deviceFp TEXT DEFAULT '', reason TEXT DEFAULT '', createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)"
-    );
-  } catch (e) {
-  }
-}
-async function insertDeviceBan(identity, reason) {
-  var idv = String(identity || "").slice(0, 160);
-  if (!idv) return;
-  try {
-    var exists = await db.$queryRawUnsafe(
-      "SELECT id FROM DeviceBan WHERE deviceId = ? OR deviceFp = ? LIMIT 1",
-      idv,
-      idv
-    );
-    if (exists && exists.length) return;
-    await db.$executeRawUnsafe(
-      "INSERT INTO DeviceBan (id, deviceId, deviceFp, reason, createdAt) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
-      require("node:crypto").randomBytes(16).toString("hex"),
-      idv,
-      idv,
-      String(reason || "devtools").slice(0, 60)
     );
   } catch (e) {
   }
@@ -68,8 +50,7 @@ function rateLimited(ip) {
 }
 export async function POST(request) {
   try {
-    /* جلسة أدمن موقعة = جهاز المستر — ما بيتسجل عليه أي بلاغ ولا حظر:
-       العدّاد بيظهر له زي الكل بس المخالفة مسامحة داخل الجلسة */
+    /* جلسة أدمن موقعة = جهاز المستر — ما بيتسجل عليه أي بلاغ */
     try {
       var adm = await verifyAdminRequest();
       if (adm) return NextResponse.json({ ok: true, admin: true });
@@ -87,91 +68,23 @@ export async function POST(request) {
     }
     var studentId = String(body.studentId || "");
     var offense = Number(body.offense || 0);
-    var sentPre = [];
-    try {
-      if (body.deviceId) sentPre.push(String(body.deviceId));
-      if (Array.isArray(body.candidates)) {
-        for (var i0 = 0; i0 < body.candidates.length; i0++) {
-          if (body.candidates[i0]) sentPre.push(String(body.candidates[i0]));
-        }
-      }
-    } catch (ePre) {
-    }
-    sentPre = sentPre.filter(function (x, idx) {
-      return x && sentPre.indexOf(x) === idx;
-    });
-    /* المخالفة التانية = حظر الجهاز على السيرفر في كل الأحوال — بالطالب
-       أو من غيره (الشاشة السودة الدائمة مش محتاجة حساب) */
-    if (offense === 2 && sentPre.length) {
-      await ensureDeviceBanTable();
-      for (var d0 = 0; d0 < sentPre.length; d0++) {
-        await insertDeviceBan(sentPre[d0], "devtools");
-      }
-    }
-    if (!studentId || studentId.indexOf("temp-") === 0) {
-      return NextResponse.json({ ok: true, deleted: false });
-    }
-    var student = null;
-    try {
-      student = await db.student.findUnique({ where: { id: studentId } });
-    } catch (e) {
-      student = null;
-    }
-    if (!student) return NextResponse.json({ ok: true, deleted: false });
-    var sent = sentPre;
-    var owned = [student.deviceId, student.deviceFp, student.creationDeviceId, student.creationDeviceFp].filter(Boolean).map(function(x) {
-      return String(x);
-    });
-    var deviceMatch = false;
-    for (var s2 = 0; s2 < sent.length; s2++) {
-      if (sent[s2] && owned.indexOf(sent[s2]) !== -1) {
-        deviceMatch = true;
-        break;
-      }
-    }
+    /* التحصين v3: تسجيل التلميح في سجل المراجعة فقط — بدون أي كتابة
+       على حساب الطالب أو الجهاز. البلاغ من المتصفح مش دليل كافٍ. */
     try {
       await db.$executeRawUnsafe(
-        "INSERT INTO AuditLog (id, actor, actorId, action, target, ip, details, createdAt) VALUES (?, 'guard', ?, ?, '', ?, ?, CURRENT_TIMESTAMP)",
+        "INSERT INTO AuditLog (id, actor, actorId, action, target, ip, details, createdAt) VALUES (?, 'guard', ?, 'devtools_report_logged_only', '', ?, ?, CURRENT_TIMESTAMP)",
         require("node:crypto").randomBytes(16).toString("hex"),
         String(studentId).slice(0, 64),
-        offense === 2 ? "devtools_second_strike" : "devtools_first_strike",
         ip.slice(0, 60),
-        ("name=" + String(student.name || "").slice(0, 60)).slice(0, 500)
+        ("offense=" + offense + " — بلاغ العميل متسجل للتلميح فقط، مفيش أي حظر أو فرض تغيير باسورد (تحصين v3)").slice(0, 500)
       );
     } catch (eA) {
     }
-    if (offense !== 2) {
-      return NextResponse.json({ ok: true, deleted: false, warned: true });
-    }
-    if (!deviceMatch) {
-      try {
-        await db.$executeRawUnsafe(
-          "UPDATE Student SET mustResetPassword = 1, updatedAt = CURRENT_TIMESTAMP WHERE id = ?",
-          studentId
-        );
-      } catch (e) {
-      }
-      return NextResponse.json({ ok: true, deleted: false, reason: "device-mismatch" });
-    }
-    try {
-      await db.$executeRawUnsafe(
-        "UPDATE Student SET status = 'banned', mustResetPassword = 1, updatedAt = CURRENT_TIMESTAMP WHERE id = ?",
-        studentId
-      );
-    } catch (e) {}
-    try {
-      await db.$executeRawUnsafe(
-        "INSERT INTO AuditLog (id, actor, actorId, action, target, ip, details, createdAt) VALUES (?, 'guard', ?, 'devtools_device_banned', '', ?, ?, CURRENT_TIMESTAMP)",
-        require("node:crypto").randomBytes(16).toString("hex"),
-        String(studentId).slice(0, 64),
-        ip.slice(0, 60),
-        "second devtools strike — account banned (reversible by admin), device black screen".slice(0, 500)
-      );
-    } catch (eA2) {
-    }
-    return NextResponse.json({ ok: true, banned: true });
+    /* الرد بيرجّع warned عشان رسالة التحذير في الواجهة تشتغل زي ما هي —
+       بس مفيش أي إجراء مدمّر وراها */
+    return NextResponse.json({ ok: true, deleted: false, warned: true, loggedOnly: true });
   } catch (error) {
     console.error("devtools-strike error:", error);
-    return NextResponse.json({ ok: false, error: error.message || "Server error" }, { status: 200 });
+    return NextResponse.json({ ok: false, error: "Server error" }, { status: 200 });
   }
 }

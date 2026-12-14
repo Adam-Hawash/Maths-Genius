@@ -1,10 +1,18 @@
 // @ts-nocheck
 import { NextResponse } from "next/server";
+import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
 import { gradeImageAnswer } from "@/lib/ai-image-grader";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 export async function POST(request) {
   try {
+    /* التحصين v3: تحديد المعدّل على مسارات الـ AI — حماية التكلفة من الإساءة */
+    var rlBlocked = rateLimitRequest(request, {
+      key: "ai-grade-image:ip:" + clientIp(request),
+      limit: 10,
+      message: "طلبات كتيرة على المساعد الذكي — استنى دقيقة"
+    });
+    if (rlBlocked) return rlBlocked;
     var body = await request.json();
     var result = await gradeImageAnswer({
       mediaId: body.mediaId,
