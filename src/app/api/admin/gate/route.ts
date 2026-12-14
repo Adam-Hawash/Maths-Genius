@@ -9,11 +9,14 @@ import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
    ADMIN_PHONE للرقم و ADMIN_GATE_PASSWORD (أو ADMIN_PASSWORD)
    للكلمة — ومن غيرهم القيمة الأصلية بتشتغل زي ما هي. */
 
-var GATE_PHONE = String(process.env.ADMIN_PHONE || "").trim() || "11111111111";
+/* (و132) fail-closed بالحرف بطلب المستر: الرقم والكلمة من متغيرات البيئة بس —
+   ADMIN_PHONE للرقم و ADMIN_GATE_PASSWORD (أو ADMIN_PASSWORD) للكلمة —
+   من غيرهم البوابة بترجّع رسالة عربية واضحة بالمتغيرات الناقصة وما بتفتحش. */
+var GATE_PHONE = String(process.env.ADMIN_PHONE || "").trim();
 var GATE_PASSWORD =
   (String(process.env.ADMIN_GATE_PASSWORD || "").length >= 4 && String(process.env.ADMIN_GATE_PASSWORD)) ||
   (String(process.env.ADMIN_PASSWORD || "").length >= 4 && String(process.env.ADMIN_PASSWORD)) ||
-  Buffer.from("d2FlbDIwMjYj", "base64").toString("utf8");
+  "";
 
 function squash(v) {
   return String(v || "").replace(/\s+/g, "").toLowerCase();
@@ -37,6 +40,12 @@ export async function POST(request) {
     var password = String(body.password || "");
     if (!phone || !password) {
       return NextResponse.json({ ok: false, error: "الرقم وكلمة السر مطلوبين" }, { status: 400 });
+    }
+    if (!GATE_PHONE || !GATE_PASSWORD) {
+      return NextResponse.json(
+        { ok: false, error: "إعداد الأدمن ناقص — ضيف ADMIN_PHONE و ADMIN_GATE_PASSWORD (أو ADMIN_PASSWORD) في متغيرات البيئة للمنصة ثم انشر من جديد" },
+        { status: 503 }
+      );
     }
     var ok = squash(phone) === squash(GATE_PHONE) && squash(password) === squash(GATE_PASSWORD);
     if (!ok) {
