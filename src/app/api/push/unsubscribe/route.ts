@@ -1,5 +1,6 @@
+// @ts-nocheck
 import { NextResponse } from "next/server";
-import { deleteParentPushSubscription } from "@/lib/push";
+import { deleteParentPushSubscription, deleteStudentPushSubscription } from "@/lib/push";
 export async function POST(request) {
   try {
     var body = null;
@@ -11,6 +12,8 @@ export async function POST(request) {
     var endpoint = body ? String(body.endpoint || "") : "";
     if (!endpoint) return NextResponse.json({ ok: false, error: "طلب ناقص" }, { status: 400 });
     await deleteParentPushSubscription(endpoint);
+    /* (و137) امسح من اشتراكات الطلاب برضه لو كان مسجّل من حساب طالب */
+    await deleteStudentPushSubscription(endpoint);
     return NextResponse.json({ ok: true });
   } catch (e) {
     console.error("[push] unsubscribe error:", e);

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { db, safeWrite } from "@/lib/db";
 import { verifyAdminRequest } from "@/lib/admin-session";
 import { cairoToday, repairGlitchRows } from "@/lib/xp-streak";
+import { startNewChallengeNow, ensureChallenge, XP_CHALLENGE_TOTAL_DAYS, XP_CHALLENGE_PRIZE_TEXT } from "@/lib/xp-challenge";
 import { listAllBets, cancelBet, settleBetOnSubmit } from "@/lib/homework-bets";
 import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
 
@@ -46,6 +47,11 @@ export async function GET(request) {
     if (!adm) return NextResponse.json({ ok: false, error: "غير مسموح" }, { status: 401 });
     var blocked = rateLimitRequest(request, { key: "xpadmin:get:" + clientIp(request), limit: 60, message: "طلبات كتير" });
     if (blocked) return blocked;
+    /* (و137) الإقلاع الآلي للتحدي الجديد — حتى لو أول زائر للأداة هو الأدمن */
+    try {
+      await ensureChallenge();
+    } catch (eBoot) {
+    }
     await ensureXpTableAdmin();
     var url = new URL(request.url);
     var q = String(url.searchParams.get("q") || "").trim();
@@ -115,7 +121,18 @@ export async function GET(request) {
     } catch (eB) {
     }
 
-    return NextResponse.json({ ok: true, today, xp, search: searchOut, bets, attempts, flashcards: flashs }, { headers: { "Cache-Control": "no-store" } });
+    /* (و137) بيانات التحدي الحالي — الجيل ويوم البداية */
+    var challengeMeta = { totalDays: XP_CHALLENGE_TOTAL_DAYS, prize: XP_CHALLENGE_PRIZE_TEXT, generation: "", startDay: "" };
+    try {
+      var cfgRows = await db.$queryRawUnsafe("SELECT key, value FROM SiteConfig WHERE key IN ('xp_challenge_generation', 'xp_challenge_start_day')");
+      for (var ci = 0; ci < (cfgRows || []).length; ci++) {
+        if (String(cfgRows[ci].key) === "xp_challenge_generation") challengeMeta.generation = String(cfgRows[ci].value || "");
+        if (String(cfgRows[ci].key) === "xp_challenge_start_day") challengeMeta.startDay = String(cfgRows[ci].value || "");
+      }
+    } catch (eM) {
+    }
+
+    return NextResponse.json({ ok: true, today, xp, search: searchOut, bets, attempts, flashcards: flashs, challenge: challengeMeta }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     console.error("[xp-admin GET] failed:", String(e && e.message || e));
     return NextResponse.json({ ok: false, error: "مشكلة في تحميل الأداة" }, { status: 500 });
@@ -205,6 +222,16 @@ export async function POST(request) {
       /* ترميم كل الطلاب اللي اتضربوا بعطل امبارح — متاح في أي وقت للأدمن */
       var fixed = await repairGlitchRows();
       return NextResponse.json({ ok: true, fixed });
+    }
+
+    if (action === "new_challenge") {
+      /* (و137) بالحرف بطلب المستر: «تعيد خالص يعني تلغي التحدي اللي
+         كان موجود النهارده وتبدا في تحدي جديد من يوم واحد» —
+         زرار واحد بيلغي التحدي الشغّال وبيمسح كل السلاسل ولوحات
+         الترتيب القديمة وبيبدأ التحدي الجديد من يوم 1 وبيبعت
+         إشعار لكل الموبايلات (طلاب + أولياء أمور) */
+      var boot = await startNewChallengeNow();
+      return NextResponse.json({ ok: true, boot });
     }
 
     if (action === "bet_cancel") {

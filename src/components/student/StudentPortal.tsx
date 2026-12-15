@@ -47,6 +47,8 @@ import { SecurePlayerModal } from "@/components/student/SecurePlayerModal";
 import { ExamResultViewer } from "@/components/student/ExamResultViewer";
 import { StudentComplaints } from "@/components/student/StudentComplaints";
 import { XpChallengeBanner } from "@/components/student/XpChallengeBanner";
+import { XpDailyChallenge } from "@/components/student/XpDailyChallenge";
+import { XpAnnouncementModal } from "@/components/student/XpAnnouncementModal";
 import { InstallPwaButton } from "@/components/InstallPwaButton";
 import { BooksTab } from "@/components/student/BooksTab";
 import { useAntiCheat, AntiCheatModal, AntiCheatBadge } from "@/components/student/useAntiCheat";
@@ -612,9 +614,14 @@ function StudentPortalInner() {
       {
     /* (وN17) تحدي الإكس بي اليومي — بانر فوق محتوى التابات في كل صفحة الطالب */
   }
-      <div className="px-4 pt-4">
+      <div className="px-4 pt-4 space-y-3">
         <XpChallengeBanner />
+        {
+    /* (و137) التحدي الجديد — 15 سؤال من السهل للصعب + اشعار افتتاحي */
+  }
+        <XpDailyChallenge />
       </div>
+      <XpAnnouncementModal />
 
       {
     /* Tab Content */
