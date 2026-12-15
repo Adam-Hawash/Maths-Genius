@@ -53,6 +53,39 @@ function ensureStudentSchema() {
         }
       } catch (eReset) {
       }
+      /* (وN17) فك القفل النهائي عن صفحة الطالب — طلب المستر: «صفحة الطالب
+         مقفول أمها ليه؟» — الطلاب كانوا بيتقفلوا بره لما الحساب يتربط بجهاز
+         قديم (واتساب داخل التطبيق / متصفح تاني / مسح بيانات المتصفح / تليفون
+         جديد) ويرجّع 403 «مربوط بجهاز تاني». المسح ده بيتعمل مرة واحدة
+         بعلامة siteConfig: كل الحسابات بترجع حرة تفتح من أي جهاز، وسياسة
+         الدخول الجديدة (تحت) بقت شافية — الجهاز الجديد بيرتبط تلقائيًا من
+         غير أي قفل، مع سجل StudentActivity للمراجعة عند المستر */
+      try {
+        var flag6 = null;
+        try {
+          flag6 = await db.siteConfig.findUnique({ where: { key: "device_reset_v6" } });
+        } catch (e0x) {
+        }
+        if (!flag6 || flag6.value !== "1") {
+          try {
+            await db.student.updateMany({
+              data: { deviceId: "", deviceFp: "", deviceTraits: "", creationDeviceId: "", creationDeviceFp: "" }
+            });
+            try {
+              await db.siteConfig.create({ data: { key: "device_reset_v6", value: "1" } });
+            } catch (e1x) {
+              try {
+                await db.siteConfig.update({ where: { key: "device_reset_v6" }, data: { value: "1" } });
+              } catch (e2x) {
+              }
+            }
+            console.log("[device-reset-v6] تم فك قفل الجهاز عن كل الحسابات نهائيًا — الدخول بقى شافي من أي جهاز");
+          } catch (e3x) {
+            console.error("[device-reset-v6] failed:", e3x);
+          }
+        }
+      } catch (eReset6) {
+      }
     }();
   }
   return schemaReady;
@@ -297,29 +330,46 @@ export async function GET(request) {
               }
             }
           } else if (!uuidOk && !fpOk && !traitsOk) {
+            /* (وN17) فك قفل الجهاز نهائيًا بطلب المستر — «صفحة الطالب مقفول
+               أمها ليه؟» — تغيير الجهاز (تليفون جديد / متصفح تاني / واتساب
+               داخل التطبيق / مسح بيانات المتصفح) ما بيقفلش الحساب تاني:
+               الحساب بيرتبط نفسه بالجهاز الجديد والدخول بيكمل عادي، وكل
+               تغيير بيتسجل في StudentActivity عشان المستر يقدر يراجع أي
+               مشاركة حسابات من لوحة التحكم من غير ما نمنع أي طالب */
             try {
-              var blockCount = await db.studentActivity.count({
-                where: { studentId: student.id, action: "device_blocked", createdAt: { gte: new Date(Date.now() - 60 * 60 * 1e3) } }
+              var swId = current.uuid || "";
+              var swFp = current.fp || "";
+              await db.student.update({
+                where: { id: student.id },
+                data: {
+                  deviceId: swId,
+                  deviceFp: swFp,
+                  creationDeviceId: swId,
+                  creationDeviceFp: swFp,
+                  deviceTraits: freshTraitsStr || student.deviceTraits || "",
+                  deviceType: inDeviceType || student.deviceType || ""
+                }
               });
-              if (blockCount < 10) {
+              student.deviceId = swId;
+              student.deviceFp = swFp;
+            } catch (swErr) {
+              console.error("Device self-heal rebind error:", swErr);
+            }
+            try {
+              var swCount = await db.studentActivity.count({
+                where: { studentId: student.id, action: "device_switched", createdAt: { gte: new Date(Date.now() - 60 * 60 * 1e3) } }
+              });
+              if (swCount < 10) {
                 await db.studentActivity.create({
                   data: {
                     studentId: student.id,
-                    action: "device_blocked",
-                    details: "محاولة دخول من جهاز تاني (اتمنعت) — نوع الجهاز: " + (inDeviceType || "غير معروف")
+                    action: "device_switched",
+                    details: "دخل من جهاز جديد واتربط بيه تلقائيًا — نوع الجهاز: " + (inDeviceType || "غير معروف")
                   }
                 });
               }
             } catch (bErr2) {
             }
-            return NextResponse.json(
-              {
-                students: [],
-                deviceBlocked: true,
-                error: "🚫 الحساب ده مربوط بجهاز تاني — لازم تدخل من الجهاز اللي اتسجلت بيه أول مرة. لو غيرت الجهاز أو حصلت أي مشكلة اكتبها في قسم الشكاوي."
-              },
-              { status: 403 }
-            );
           } else {
             var needUpdate = false;
             var upd = {};
