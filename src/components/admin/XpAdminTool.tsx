@@ -1,0 +1,266 @@
+"use client";
+/* ============================================================
+   (و135) أداة الأدمن — تحدي الإكس بي والمراهنات.
+   بالحرف بطلب المستر: «حتى لو هعرف أظبطها من صفحة الأدمن، اعمل لي
+   حاجة عشان أعرف أرجّعها وأظبطها من غير ما أقول لك»:
+   - زرار ترميم واحد يرجّع كل الطلاب اللي اتضربوا بعطل امبارح
+     من حيث ما وقفوا (سلسلتهم القديمة + حل اليوم بيتعد مكمل).
+   - بحث بأي طالب → تحكم كامل في سلسلته (رجوع لأفضل سلسلة /
+     زوّد يوم / عدّل الرقم / إعادة من الأول).
+   - كل الرهانات + إلغاء رهان واسترداد نقاطه.
+   - محاولات النهارده في لوحات الترتيب — إلغاء أي نقاط اتاخدت تاني.
+   ============================================================ */
+import { useEffect, useState, useCallback } from "react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { toast } from "sonner";
+import { Flame, Search, Undo2, PlusCircle, Pencil, RotateCcw, Dices, Trash2, Loader2, Sparkles } from "lucide-react";
+
+var SCROLL = "max-h-96 overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-stone-300 dark:[&::-webkit-scrollbar-thumb]:bg-stone-700";
+
+export function XpAdminTool() {
+  var [data, setData] = useState(null);
+  var [loading, setLoading] = useState(false);
+  var [busy, setBusy] = useState("");
+  var [q, setQ] = useState("");
+  var [editFor, setEditFor] = useState(null);
+  var [editVal, setEditVal] = useState("");
+
+  var load = useCallback(async function(query) {
+    setLoading(true);
+    try {
+      var r = await fetch("/api/admin/xp-admin" + (query ? "?q=" + encodeURIComponent(query) : ""), { cache: "no-store" });
+      var d = await r.json();
+      if (d && d.ok) setData(d);
+      else toast.error(String((d || {}).error || "مشكلة في التحميل"));
+    } catch (e) {
+      toast.error("مشكلة في الاتصال");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(function() {
+    load("");
+  }, [load]);
+
+  async function act(payload, okMsg) {
+    setBusy(JSON.stringify(payload).slice(0, 60));
+    try {
+      var r = await fetch("/api/admin/xp-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      var d = await r.json();
+      if (d && d.ok) {
+        toast.success(okMsg || "تم");
+        await load(q);
+        return d;
+      } else {
+        toast.error(String((d || {}).error || "فشل التنفيذ"));
+      }
+    } catch (e) {
+      toast.error("مشكلة في الاتصال");
+    } finally {
+      setBusy("");
+    }
+    return null;
+  }
+
+  function XpRowControls(row) {
+    return <div className="flex items-center gap-1 flex-wrap">
+        <Button size="sm" variant="outline" className="h-7 text-[11px] gap-1" disabled={!!busy} onClick={function() {
+      act({ action: "xp_restore_best", studentId: row.studentId, lastDay: row.lastDay || "today" }, "رجّعت " + row.name + " لأفضل سلسلة (" + (row.best || 0) + ")");
+    }}>
+            <Undo2 className="size-3" /> رجّعه لأفضل سلسلة
+          </Button>
+        <Button size="sm" variant="outline" className="h-7 text-[11px] gap-1" disabled={!!busy} onClick={function() {
+      act({ action: "xp_add_day", studentId: row.studentId, lastDay: row.lastDay || "today" }, "زودت يوم لـ " + row.name);
+    }}>
+            <PlusCircle className="size-3" /> زوّد يوم
+          </Button>
+        <Button size="sm" variant="outline" className="h-7 text-[11px] gap-1" disabled={!!busy} onClick={function() {
+      setEditFor(row);
+      setEditVal(String(row.streak || 0));
+    }}>
+            <Pencil className="size-3" /> عدّل الرقم
+          </Button>
+        <Button size="sm" variant="ghost" className="h-7 text-[11px] gap-1 text-red-600 hover:text-red-700" disabled={!!busy} onClick={function() {
+      act({ action: "xp_reset", studentId: row.studentId }, "مسحت سلسلة " + row.name + " — هيبدأ من الأول");
+    }}>
+            <RotateCcw className="size-3" /> أعد من الأول
+          </Button>
+      </div>;
+  }
+
+  return <div className="space-y-4" dir="rtl">
+      <Card className="border-amber-300/60">
+        <CardContent className="p-4 space-y-3">
+          <div className="flex items-start gap-2">
+            <Flame className="size-5 text-orange-500 mt-0.5 shrink-0" />
+            <div className="flex-1 min-w-0">
+              <h3 className="font-black text-sm">أداة تحدي الإكس بي والمراهنات</h3>
+              <p className="text-[11px] text-muted-foreground leading-relaxed mt-1">
+                التحكم الكامل في سلاسل الطلاب ومراهنات الواجبات من غير أي كود — لو حصل أي غلط تاني، اظبطه من هنا بنفسك.
+              </p>
+            </div>
+          </div>
+          <Button className="w-full gap-2 font-black" disabled={!!busy || loading} onClick={function() {
+    act({ action: "repair_now" }, "تم الترميم — الطلاب رجعوا من حيث ما وقفوا");
+  }}>
+            <Sparkles className="size-4" /> ترميم طلاب عطل امبارح — رجّعهم من حيث ما وقفوا
+          </Button>
+          <p className="text-[10px] text-muted-foreground leading-relaxed">
+            الزرار ده بيرجّع كل طالب اتضرب بالعطل: اللي كان واقف في التحدي السادس مثلاً ويوم 15 ديسمبر لقاه رجع في التحدي الأول — بيرجع سلسلته القديمة وحل يوم 15 بيتعد له مكمل عادي.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="size-4 text-muted-foreground absolute right-2.5 top-1/2 -translate-y-1/2" />
+              <Input value={q} onChange={function(e) {
+        setQ(e.target.value);
+      }} onKeyDown={function(e) {
+        if (e.key === "Enter") load(q);
+      }} placeholder="ابحث باسم الطالب أو رقم تليفونه..." className="pr-9 text-sm" dir="rtl" />
+            </div>
+            <Button size="sm" disabled={loading} onClick={function() {
+      load(q);
+    }}>ابحث</Button>
+          </div>
+
+          {q && <div className="space-y-2">
+              <p className="text-xs font-bold text-muted-foreground">نتايج البحث</p>
+              {!data || !data.search || data.search.length === 0 ? <p className="text-xs text-muted-foreground py-2">مفيش نتايج</p> : <div className="space-y-2">
+                  {data.search.map(function(row) {
+        return <div key={row.studentId} className="rounded-xl border p-3 space-y-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold text-sm">{row.name}</span>
+                          <span className="text-[11px] text-muted-foreground" dir="ltr">{row.phone}</span>
+                          {row.hasRow ? <Badge variant="outline" className="text-[10px]">سلسلة: {row.streak} · أفضل: {row.best}</Badge> : <Badge variant="outline" className="text-[10px]">مفيد سلسلة لسه</Badge>}
+                          {row.solvedToday ? <Badge className="text-[10px] bg-emerald-500 text-white">حلّ النهاردة ✓</Badge> : row.hasRow ? <Badge variant="outline" className="text-[10px] text-amber-600">ما حلّش النهاردة</Badge> : null}
+                        </div>
+                        {row.hasRow ? XpRowControls(row) : <p className="text-[10px] text-muted-foreground">الطالب ما بدأش التحدي لسه — أول ما يحل أول سؤال هتظهر سلسلته هنا.</p>}
+                      </div>;
+      })}
+                </div>}
+            </div>}
+
+          <div className="space-y-2">
+            <p className="text-xs font-bold text-muted-foreground">كل سلاسل الطلاب ({data && data.xp ? data.xp.length : 0})</p>
+            {!data || !data.xp || data.xp.length === 0 ? <p className="text-xs text-muted-foreground py-2">لسه مفيش سلاسل</p> : <div className={SCROLL + " space-y-2"}>
+                {data.xp.map(function(row) {
+        return <div key={row.studentId} className="rounded-xl border p-3 space-y-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-sm">{row.name}</span>
+                            <span className="text-[11px] text-muted-foreground" dir="ltr">{row.phone}</span>
+                            <Badge variant="outline" className="text-[10px]">سلسلة: {row.streak}</Badge>
+                            <Badge variant="outline" className="text-[10px]">أفضل: {row.best}</Badge>
+                            <Badge variant="outline" className="text-[10px]">آخر يوم: {row.lastDay || "—"}</Badge>
+                            {row.solvedToday ? <Badge className="text-[10px] bg-emerald-500 text-white">النهاردة ✓</Badge> : null}
+                          </div>
+                          {XpRowControls(row)}
+                        </div>;
+      })}
+              </div>}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <Dices className="size-4 text-amber-500" />
+            <h3 className="font-black text-sm">مراهنات الواجبات ({data && data.bets ? data.bets.length : 0})</h3>
+          </div>
+          {!data || !data.bets || data.bets.length === 0 ? <p className="text-xs text-muted-foreground py-2">لسه مفيش رهانات</p> : <div className={SCROLL + " space-y-2"}>
+              {data.bets.map(function(b) {
+        return <div key={b.id} className="rounded-xl border p-3 space-y-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-bold text-sm">{b.studentName}</span>
+                      <span className="text-[11px] text-muted-foreground">على واجب: {b.homeworkTitle}</span>
+                      <Badge variant="outline" className="text-[10px]">رهان: {b.stake} نقطة</Badge>
+                      <Badge className={"text-[10px] " + (b.status === "active" ? "bg-amber-500 text-white" : b.status === "won" ? "bg-emerald-500 text-white" : b.status === "cancelled" ? "bg-stone-400 text-white" : "bg-red-500 text-white")}>
+                        {b.status === "active" ? "نشط" : b.status === "won" ? "كسبانة ✓" : b.status === "lost" ? "خسرانه" : "ملغي"}
+                      </Badge>
+                      {b.status !== "active" && b.score > 0 ? <span className="text-[10px] text-muted-foreground">نتيجة: {b.score}/{b.maxScore}</span> : null}
+                    </div>
+                    {b.status === "active" ? <div className="flex items-center gap-1 flex-wrap">
+                        <Button size="sm" variant="outline" className="h-7 text-[11px] gap-1" disabled={!!busy} onClick={function() {
+          act({ action: "bet_cancel", betId: b.id }, "ألغيت الرهان ورددت " + b.stake + " نقطة للطالب");
+        }}>
+                          <Undo2 className="size-3" /> ألغي الرهان وردّ نقاطه
+                        </Button>
+                        <Button size="sm" variant="outline" className="h-7 text-[11px] gap-1" disabled={!!busy} onClick={function() {
+          act({ action: "bet_settle_win", betId: b.id }, "حسبت الرهان كسبانة — ردّيت ضعفه للطالب");
+        }}>
+                          احسبها كسبانة
+                        </Button>
+                      </div> : null}
+                  </div>;
+      })}
+            </div>}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="p-4 space-y-3">
+          <h3 className="font-black text-sm">محاولات النهارده في لوحات الترتيب — إلغاء نقاط اتاخدت تاني</h3>
+          <p className="text-[10px] text-muted-foreground">لو طلاب أعادوا التحدي الأول النهارده بسبب العطل وخدوا نقاط تاني — من هنا تقدر تلغي أي محاولة بالنقاط بتاعتها.</p>
+          {(!data || ((!data.attempts || data.attempts.length === 0) && (!data.flashcards || data.flashcards.length === 0))) ? <p className="text-xs text-muted-foreground py-2">مفيش محاولات متسجلة النهارده</p> : <div className={SCROLL + " space-y-2"}>
+              {(data.attempts || []).map(function(a) {
+        return <div key={"a-" + a.id} className="rounded-xl border p-3 flex items-center gap-2 flex-wrap">
+                    <Badge variant="outline" className="text-[10px] bg-stone-100">محاولة ساحة</Badge>
+                    <span className="font-bold text-sm">{a.name}</span>
+                    <span className="text-[11px] text-muted-foreground">{a.correctCount}/{a.totalQuestions} صح</span>
+                    <Badge variant="outline" className="text-[10px]">{a.score} نقطة</Badge>
+                    <Button size="sm" variant="ghost" className="h-7 text-[11px] gap-1 text-red-600 hover:text-red-700 mr-auto" disabled={!!busy} onClick={function() {
+          act({ action: "board_delete", kind: "attempt", id: a.id }, "ألغيت المحاولة ونقاطها");
+        }}>
+                      <Trash2 className="size-3" /> ألغيها
+                    </Button>
+                  </div>;
+      })}
+              {(data.flashcards || []).map(function(f) {
+        return <div key={"f-" + f.id} className="rounded-xl border p-3 flex items-center gap-2 flex-wrap">
+                    <Badge variant="outline" className="text-[10px] bg-stone-100">فلاش كاردز</Badge>
+                    <span className="font-bold text-sm">{f.name}</span>
+                    <span className="text-[11px] text-muted-foreground">{f.correctCount}/{f.totalCards} صح</span>
+                    <Badge variant="outline" className="text-[10px]">{f.score} نقطة</Badge>
+                    <Button size="sm" variant="ghost" className="h-7 text-[11px] gap-1 text-red-600 hover:text-red-700 mr-auto" disabled={!!busy} onClick={function() {
+          act({ action: "board_delete", kind: "flashcard", id: f.id }, "ألغيت الجولة ونقاطها");
+        }}>
+                      <Trash2 className="size-3" /> ألغيها
+                    </Button>
+                  </div>;
+      })}
+            </div>}
+        </CardContent>
+      </Card>
+
+      <Dialog open={!!editFor} onOpenChange={function(o) {
+      if (!o) setEditFor(null);
+    }}>
+        <DialogContent className="max-w-sm" dir="rtl">
+          <DialogHeader>
+            <DialogTitle className="text-sm">تعديل سلسلة {editFor ? editFor.name : ""}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-xs text-muted-foreground leading-relaxed">اكتب رقم السلسلة اللي عايزه (مثلاً 6 يعني واقف في التحدي السادس). آخر يوم حل بيفضل زي ما هو — لو عايز تعدّله استخدم «زوّد يوم» بعد التعديل.</p>
+            <Input type="number" min={0} max={365} value={editVal} onChange={function(e) {
+        setEditVal(e.target.value);
+      }} dir="ltr" className="text-center font-black text-lg" />
+            <Button className="w-full" disabled={!!busy} onClick={async function() {
+        var d = await act({ action: "xp_set", studentId: editFor && editFor.studentId, streak: Number(editVal) || 0 }, "عدّلت السلسلة");
+        if (d) setEditFor(null);
+      }}>
+              {busy ? <Loader2 className="size-4 animate-spin" /> : "احفظ"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>;
+}

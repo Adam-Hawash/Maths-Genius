@@ -1354,6 +1354,85 @@ function VideosTab({ videos, watchedIds, approvedVideoIds, studentId, grade, vid
 }
 function HomeworkTab({ homework, studentId, completedHwIds, onHwSubmitted }) {
   const [expandedHw, setExpandedHw] = useState(null);
+  /* (و135) المراهنات على الواجبات — بالحرف بطلب المستر: الطالب يراهن
+     على واجب لسه ما حلّهوش (٢٠ نقطة مثلا)، وأول ما يدوس «توقع» يفتح
+     الواجب على طول — مربوطة عشان ما يخصمش منه نقاط على الفاضي.
+     لو حله ناجح (50%+) بيرجعله ضعف الرهان، ومقدر يلغي ويسترد ما دام
+     ما سلّمش. رهان واحد لكل واجب. */
+  const [hwBets, setHwBets] = useState({});
+  const [betPoints, setBetPoints] = useState(null);
+  const [betPanelHw, setBetPanelHw] = useState(null);
+  const [betStake, setBetStake] = useState(20);
+  const [betBusy, setBetBusy] = useState(false);
+  useEffect(function() {
+    var ph = getMyPhone();
+    if (!ph) return;
+    var alive = true;
+    fetch("/api/homework/bet?phone=" + encodeURIComponent(ph), { cache: "no-store" }).then(function(r) {
+      return r.json();
+    }).then(function(d) {
+      if (!alive || !d || !d.ok) return;
+      var m = {};
+      (d.bets || []).forEach(function(b) {
+        m[b.homeworkId] = b;
+      });
+      setHwBets(m);
+      setBetPoints(Number(d.points) || 0);
+    }).catch(function() {
+    });
+    return function() {
+      alive = false;
+    };
+  }, [completedHwIds]);
+  async function placeHwBet(hw) {
+    if (betBusy) return;
+    setBetBusy(true);
+    try {
+      var r = await fetch("/api/homework/bet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "place", phone: getMyPhone(), homeworkId: hw.id, stake: betStake }) });
+      var d = await r.json();
+      if (d && d.ok) {
+        var m = {};
+        (d.bets || []).forEach(function(b) {
+          m[b.homeworkId] = b;
+        });
+        setHwBets(m);
+        setBetPoints(Number(d.balance) || 0);
+        setBetPanelHw(null);
+        toast.success("🎉 رهانك اتسجل — " + d.stake + " نقطة والواجب فتح ليك دلوقتي. لو نجحت (50%+) بترجعلك ضعف الرهان!", { duration: 6e3 });
+        /* بالحرف بطلب المستر: أول ما يدوس توقع يدخل على الواجب */
+        setExpandedHw(hw.id);
+      } else {
+        toast.error(String((d && d.error) || "مقدرنش أضع الرهان"), { duration: 6e3 });
+      }
+    } catch (e) {
+      toast.error("مشكلة في الاتصال — جرب تاني");
+    } finally {
+      setBetBusy(false);
+    }
+  }
+  async function cancelHwBet(betId) {
+    if (betBusy) return;
+    setBetBusy(true);
+    try {
+      var r = await fetch("/api/homework/bet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "cancel", phone: getMyPhone(), betId: betId }) });
+      var d = await r.json();
+      if (d && d.ok) {
+        var m = {};
+        (d.bets || []).forEach(function(b) {
+          m[b.homeworkId] = b;
+        });
+        setHwBets(m);
+        setBetPoints(Number(d.balance) || 0);
+        toast.success("ألغيت الرهان ورددنا لك " + (d.refund || 0) + " نقطة");
+      } else {
+        toast.error(String((d && d.error) || "مقدرنش ألغي الرهان"));
+      }
+    } catch (e) {
+      toast.error("مشكلة في الاتصال — جرب تاني");
+    } finally {
+      setBetBusy(false);
+    }
+  }
   const [seqLockEnabled, setSeqLockEnabled] = useState(true);
   useEffect(function() {
     fetch("/api/config").then(function(r) {
@@ -2618,6 +2697,64 @@ function HomeworkTab({ homework, studentId, completedHwIds, onHwSubmitted }) {
                     كمّل من حيث وقفت
                   </Button>
                 </div>}
+
+              {
+      /* (و135) المراهنات على الواجبات — بالحرف بطلب المستر:
+         راهن على واجب لسه ما حلّهوش، وأول ما يدوس «توقع» يفتح الواجب
+         على طول — مربوطة، ومقدر يلغي ويسترد ما دام ما سلّمش */
+    }
+              {!isExpanded && hasQuestions && !isSubmitted && !isHwSeqLocked && function() {
+      var myBet = hwBets[hw.id];
+      if (myBet && myBet.status === "active") {
+        return <div className="mt-2 flex items-center gap-2 flex-wrap">
+                  <Badge className="text-[10px] bg-amber-500 text-white gap-1">🎲 رهانك: {myBet.stake} نقطة — حلّ الواجب ونجّمه (50%+ بترجعلك ضعف الرهان)</Badge>
+                  <Button size="sm" variant="ghost" className="h-8 text-[11px] text-muted-foreground" disabled={betBusy} onClick={function() {
+          cancelHwBet(myBet.id);
+        }}>
+                    إلغاء الرهان واسترداد النقاط
+                  </Button>
+                </div>;
+      }
+      if (myBet && myBet.status === "won") return <Badge className="text-[10px] bg-emerald-500 text-white gap-1 mt-2 w-max">🎲 رهانك كسبان — رجعلك {myBet.stake * 2} نقطة</Badge>;
+      if (myBet && myBet.status === "lost") return <Badge variant="outline" className="text-[10px] border-red-400 text-red-600 gap-1 mt-2 w-max">🎲 رهانك خسرانه ({myBet.stake} نقطة)</Badge>;
+      if (betPanelHw && betPanelHw.id === hw.id) {
+        return <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50/60 dark:bg-amber-950/20 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-black">🎲 توقعك: هتحل الواجب ده وتنجح — رهان {betStake} نقطة</p>
+                    <button className="text-muted-foreground hover:text-foreground" onClick={function() {
+            setBetPanelHw(null);
+          }} aria-label="إغلاق لوحة الرهان">
+                      <X className="size-4" />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {[10, 20, 50].map(function(v) {
+            return <button key={v} onClick={function() {
+              setBetStake(v);
+            }} className={"h-8 px-3 rounded-lg text-xs font-black border transition-colors " + (betStake === v ? "bg-amber-500 text-white border-amber-500" : "bg-white dark:bg-stone-900 border-amber-300 text-amber-700 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/40")} dir="ltr">
+                        {v} نقطة
+                      </button>;
+          })}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground leading-relaxed">
+                    {betPoints != null ? <span>رصيدك: <span dir="ltr" className="font-bold text-foreground">{betPoints}</span> نقطة · </span> : null}
+                    لو حليت ونجحت (50%+) بترجعلك ضعف الرهان ({betStake * 2} نقطة) — لو ما نجحتش الرهان بيخصم — ومقدر تلغيه وترجّع نقاطك ما دام ما سلّمتش.
+                  </p>
+                  <Button size="sm" className="h-10 w-full font-black gap-1.5" disabled={betBusy || (betPoints != null && betPoints < betStake)} onClick={function() {
+            placeHwBet(hw);
+          }}>
+                    {betBusy ? <Loader2 className="size-4 animate-spin" /> : "🎲 ضع الرهان وافتح الواجب فورًا"}
+                  </Button>
+                  {betPoints != null && betPoints < betStake ? <p className="text-[10px] text-red-600 font-bold">رصيدك ({betPoints} نقطة) ما يكفيش الرهان ده — اختار مبلغ أقل</p> : null}
+                </div>;
+      }
+      return <Button size="sm" variant="outline" className="h-8 text-[11px] border-amber-300 text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 gap-1" onClick={function() {
+        setBetStake(20);
+        setBetPanelHw(hw);
+      }}>
+                  🎲 راهن على الواجب ده — ٢٠ نقطة
+                </Button>;
+    }()}
 
               {
       /* ACTIVE HOMEWORK - not yet submitted (أو لسه عنده محاولات — و114) */

@@ -1,0 +1,263 @@
+// @ts-nocheck
+import { NextResponse } from "next/server";
+import { db, safeWrite } from "@/lib/db";
+import { verifyAdminRequest } from "@/lib/admin-session";
+import { cairoToday, repairGlitchRows } from "@/lib/xp-streak";
+import { listAllBets, cancelBet, settleBetOnSubmit } from "@/lib/homework-bets";
+import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
+
+export const runtime = "nodejs";
+
+/* ============================================================
+   (و135) أداة الأدمن — تحدي الإكس بي والمراهنات.
+   بالحرف بطلب المستر: «حتى لو هعرف أظبطها من صفحة الأدمن، اعمل لي
+   حاجة عشان أعرف أرجّعها وأظبطها من غير ما أقول لك».
+
+   GET  = قايمة سلاسل الطلاب + بحث + رهانات + محاولات النهارده
+   POST = تحكم كامل: تعديل السلسلة / رجوع لأفضل سلسلة / زيادة يوم /
+          إعادة من الأول / ترميم الطلاب اللي اتضربوا بعطل امبارح /
+          إلغاء رهان واسترداد نقاطه / حذف محاولة من لوحة الترتيب
+   كل حاجة محمية بجلسة الأدمن الموقعة.
+   ============================================================ */
+
+async function ensureXpTableAdmin() {
+  try {
+    await db.$executeRawUnsafe(
+      "CREATE TABLE IF NOT EXISTS XpStreak (studentId TEXT PRIMARY KEY, streak INTEGER NOT NULL DEFAULT 0, best INTEGER NOT NULL DEFAULT 0, lastDay TEXT NOT NULL DEFAULT '', updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+    );
+  } catch (e) {
+  }
+}
+
+/* تاريخ القاهرة لصف SQLite المخزن UTC — createdAt 'YYYY-MM-DD HH:MM:SS' */
+function cairoDayOfStored(stored) {
+  try {
+    var t = String(stored || "").replace(" ", "T") + "Z";
+    var ms = new Date(t).getTime() + 2 * 36e5;
+    return new Date(ms).toISOString().slice(0, 10);
+  } catch (e) {
+    return "";
+  }
+}
+
+export async function GET(request) {
+  try {
+    var adm = await verifyAdminRequest();
+    if (!adm) return NextResponse.json({ ok: false, error: "غير مسموح" }, { status: 401 });
+    var blocked = rateLimitRequest(request, { key: "xpadmin:get:" + clientIp(request), limit: 60, message: "طلبات كتير" });
+    if (blocked) return blocked;
+    await ensureXpTableAdmin();
+    var url = new URL(request.url);
+    var q = String(url.searchParams.get("q") || "").trim();
+    var today = cairoToday(0);
+
+    var xpRows = await db.$queryRawUnsafe(
+      "SELECT x.studentId, x.streak, x.best, x.lastDay, x.updatedAt, s.name, s.phone, s.grade FROM XpStreak x LEFT JOIN Student s ON s.id = x.studentId ORDER BY x.best DESC, x.streak DESC LIMIT 300"
+    );
+    var xp = (xpRows || []).map(function(r) {
+      return {
+        studentId: String(r.studentId || ""),
+        name: String(r.name || "طالب"),
+        phone: String(r.phone || ""),
+        grade: String(r.grade || ""),
+        streak: Number(r.streak) || 0,
+        best: Number(r.best) || 0,
+        lastDay: String(r.lastDay || ""),
+        solvedToday: String(r.lastDay || "") === today
+      };
+    });
+
+    var searchOut = [];
+    if (q) {
+      var like = "%" + q + "%";
+      var sRows = await db.$queryRawUnsafe(
+        "SELECT id, name, phone, grade, status FROM Student WHERE (name LIKE ? OR phone LIKE ?) ORDER BY name ASC LIMIT 30",
+        like, like
+      );
+      var mapXp = {};
+      for (var i = 0; i < xp.length; i++) mapXp[xp[i].studentId] = xp[i];
+      searchOut = (sRows || []).map(function(s) {
+        var x = mapXp[String(s.id)] || null;
+        return {
+          studentId: String(s.id),
+          name: String(s.name || "طالب"),
+          phone: String(s.phone || ""),
+          grade: String(s.grade || ""),
+          status: String(s.status || ""),
+          streak: x ? x.streak : 0,
+          best: x ? x.best : 0,
+          lastDay: x ? x.lastDay : "",
+          solvedToday: x ? x.solvedToday : false,
+          hasRow: !!x
+        };
+      });
+    }
+
+    var bets = await listAllBets(120);
+
+    /* محاولات النهارده (ساحة + فلاش كاردز) — عشان الأدمن يلغي أي نقاط
+       اتاخدت تاني بسبب العطل، بالحرف بطلب المستر «تلغي لي النقاط بتاعته» */
+    var attempts = [];
+    var flashs = [];
+    try {
+      var aRows = await db.$queryRawUnsafe("SELECT id, studentId, name, score, correctCount, totalQuestions, createdAt FROM ChallengeAttempt ORDER BY createdAt DESC LIMIT 200");
+      attempts = (aRows || []).filter(function(r) {
+        return cairoDayOfStored(r.createdAt) === today;
+      }).map(function(r) {
+        return { id: String(r.id), studentId: String(r.studentId || ""), name: String(r.name || ""), score: Number(r.score) || 0, correctCount: Number(r.correctCount) || 0, createdAt: String(r.createdAt || "") };
+      });
+      var fRows = await db.$queryRawUnsafe("SELECT id, studentId, name, score, correctCount, totalCards, createdAt FROM FlashcardScore ORDER BY createdAt DESC LIMIT 200");
+      flashs = (fRows || []).filter(function(r) {
+        return cairoDayOfStored(r.createdAt) === today;
+      }).map(function(r) {
+        return { id: String(r.id), studentId: String(r.studentId || ""), name: String(r.name || ""), score: Number(r.score) || 0, correctCount: Number(r.correctCount) || 0, createdAt: String(r.createdAt || "") };
+      });
+    } catch (eB) {
+    }
+
+    return NextResponse.json({ ok: true, today, xp, search: searchOut, bets, attempts, flashcards: flashs }, { headers: { "Cache-Control": "no-store" } });
+  } catch (e) {
+    console.error("[xp-admin GET] failed:", String(e && e.message || e));
+    return NextResponse.json({ ok: false, error: "مشكلة في تحميل الأداة" }, { status: 500 });
+  }
+}
+
+export async function POST(request) {
+  try {
+    var adm = await verifyAdminRequest();
+    if (!adm) return NextResponse.json({ ok: false, error: "غير مسموح" }, { status: 401 });
+    var blocked = rateLimitRequest(request, { key: "xpadmin:post:" + clientIp(request), limit: 60, message: "طلبات كتير" });
+    if (blocked) return blocked;
+    await ensureXpTableAdmin();
+    var body = {};
+    try {
+      body = await request.json();
+    } catch (e0) {
+    }
+    var action = String(body.action || "");
+    var sid = String(body.studentId || "").trim();
+
+    if (action === "xp_set") {
+      /* تعديل سلسلة الطالب يدويًا — الصفر يعني مسح السلسلة خالص (يبدأ من الأول) */
+      if (!sid) return NextResponse.json({ ok: false, error: "محددش الطالب" }, { status: 400 });
+      var v = Math.max(0, Math.min(Math.round(Number(body.streak) || 0), 365));
+      if (v === 0) {
+        await safeWrite(function() {
+          return db.$executeRawUnsafe("DELETE FROM XpStreak WHERE studentId = ?", sid);
+        });
+        return NextResponse.json({ ok: true, deleted: true });
+      }
+      var cur = await db.$queryRawUnsafe("SELECT best, lastDay FROM XpStreak WHERE studentId = ? LIMIT 1", sid);
+      var prevBest = cur && cur.length ? Math.max(0, Number(cur[0].best) || 0) : 0;
+      var lastDay = String(body.lastDay || (cur && cur.length ? cur[0].lastDay : "") || "");
+      if (String(body.lastDay || "") === "today") lastDay = cairoToday(0);
+      await safeWrite(function() {
+        return db.$executeRawUnsafe(
+          "INSERT OR REPLACE INTO XpStreak (studentId, streak, best, lastDay, updatedAt) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
+          sid, v, Math.max(prevBest, v), lastDay
+        );
+      });
+      return NextResponse.json({ ok: true, streak: v, best: Math.max(prevBest, v), lastDay });
+    }
+
+    if (action === "xp_restore_best") {
+      /* رجّع الطالب لأفضل سلسلة له — ده اللي بيصلح الضحايا اللي عادوا من الأول */
+      if (!sid) return NextResponse.json({ ok: false, error: "محددش الطالب" }, { status: 400 });
+      var cur2 = await db.$queryRawUnsafe("SELECT best, lastDay FROM XpStreak WHERE studentId = ? LIMIT 1", sid);
+      if (!cur2 || cur2.length === 0) return NextResponse.json({ ok: false, error: "الطالب ده مالوش سلسلة أصلًا" }, { status: 404 });
+      var best2 = Math.max(1, Number(cur2[0].best) || 1);
+      var ld2 = String(body.lastDay || cur2[0].lastDay || "");
+      if (String(body.lastDay || "") === "today") ld2 = cairoToday(0);
+      await safeWrite(function() {
+        return db.$executeRawUnsafe("UPDATE XpStreak SET streak = ?, best = ?, lastDay = ?, updatedAt = CURRENT_TIMESTAMP WHERE studentId = ?", best2, best2, ld2, sid);
+      });
+      return NextResponse.json({ ok: true, streak: best2, best: best2, lastDay: ld2 });
+    }
+
+    if (action === "xp_add_day") {
+      if (!sid) return NextResponse.json({ ok: false, error: "محددش الطالب" }, { status: 400 });
+      var cur3 = await db.$queryRawUnsafe("SELECT streak, best, lastDay FROM XpStreak WHERE studentId = ? LIMIT 1", sid);
+      if (!cur3 || cur3.length === 0) {
+        await safeWrite(function() {
+          return db.$executeRawUnsafe("INSERT OR REPLACE INTO XpStreak (studentId, streak, best, lastDay, updatedAt) VALUES (?, 1, 1, '', CURRENT_TIMESTAMP)", sid);
+        });
+        return NextResponse.json({ ok: true, streak: 1, best: 1 });
+      }
+      var st3 = Math.max(0, Number(cur3[0].streak) || 0) + 1;
+      var b3 = Math.max(st3, Number(cur3[0].best) || 0);
+      var ld3 = String(body.lastDay || cur3[0].lastDay || "");
+      if (String(body.lastDay || "") === "today") ld3 = cairoToday(0);
+      await safeWrite(function() {
+        return db.$executeRawUnsafe("UPDATE XpStreak SET streak = ?, best = ?, lastDay = ?, updatedAt = CURRENT_TIMESTAMP WHERE studentId = ?", st3, b3, ld3, sid);
+      });
+      return NextResponse.json({ ok: true, streak: st3, best: b3, lastDay: ld3 });
+    }
+
+    if (action === "xp_reset") {
+      if (!sid) return NextResponse.json({ ok: false, error: "محددش الطالب" }, { status: 400 });
+      await safeWrite(function() {
+        return db.$executeRawUnsafe("DELETE FROM XpStreak WHERE studentId = ?", sid);
+      });
+      return NextResponse.json({ ok: true, deleted: true });
+    }
+
+    if (action === "repair_now") {
+      /* ترميم كل الطلاب اللي اتضربوا بعطل امبارح — متاح في أي وقت للأدمن */
+      var fixed = await repairGlitchRows();
+      return NextResponse.json({ ok: true, fixed });
+    }
+
+    if (action === "bet_cancel") {
+      var bid = String(body.betId || "").trim();
+      if (!bid) return NextResponse.json({ ok: false, error: "محددش الرهان" }, { status: 400 });
+      var rows = await db.$queryRawUnsafe("SELECT studentId, status FROM HomeworkBet WHERE id = ? LIMIT 1", bid);
+      if (!rows || rows.length === 0) return NextResponse.json({ ok: false, error: "الرهان مش موجود" }, { status: 404 });
+      var c = await cancelBet(String(rows[0].studentId), bid);
+      if (!c.ok) return NextResponse.json({ ok: false, error: c.error }, { status: 409 });
+      return NextResponse.json({ ok: true, refund: c.refund });
+    }
+
+    if (action === "bet_settle_win") {
+      /* الأدمن يرغم تسوية رهان ككسبانة لو حكم إن الطالب استاهل */
+      var bid2 = String(body.betId || "").trim();
+      if (!bid2) return NextResponse.json({ ok: false, error: "محددش الرهان" }, { status: 400 });
+      var rows2 = await db.$queryRawUnsafe("SELECT studentId, homeworkId, stake FROM HomeworkBet WHERE id = ? LIMIT 1", bid2);
+      if (!rows2 || rows2.length === 0) return NextResponse.json({ ok: false, error: "الرهان مش موجود" }, { status: 404 });
+      await safeWrite(function() {
+        return db.$executeRawUnsafe("UPDATE HomeworkBet SET status = 'won', settledAt = CURRENT_TIMESTAMP WHERE id = ?", bid2);
+      });
+      await safeWrite(function() {
+        return db.$executeRawUnsafe(
+          "INSERT OR REPLACE INTO PointsLedger (resultId, studentId, kind, points, note, updatedAt) VALUES (?, ?, 'bet', ?, 'كسبانة رهان (قرار أدمن)', CURRENT_TIMESTAMP)",
+          "betwin_" + bid2, String(rows2[0].studentId), (Number(rows2[0].stake) || 0) * 2
+        );
+      });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === "board_delete") {
+      /* إلغاء نقاط اتاخدت تاني بسبب العطل — حذف محاولة من لوحة الترتيب */
+      var kind = String(body.kind || "");
+      var rid = String(body.id || "").trim();
+      if (!rid) return NextResponse.json({ ok: false, error: "محددش السجل" }, { status: 400 });
+      if (kind === "attempt") {
+        await safeWrite(function() {
+          return db.$executeRawUnsafe("DELETE FROM ChallengeAttempt WHERE id = ?", rid);
+        });
+        return NextResponse.json({ ok: true });
+      }
+      if (kind === "flashcard") {
+        await safeWrite(function() {
+          return db.$executeRawUnsafe("DELETE FROM FlashcardScore WHERE id = ?", rid);
+        });
+        return NextResponse.json({ ok: true });
+      }
+      return NextResponse.json({ ok: false, error: "نوع غير معروف" }, { status: 400 });
+    }
+
+    return NextResponse.json({ ok: false, error: "أكشن غير معروف" }, { status: 400 });
+  } catch (e) {
+    console.error("[xp-admin POST] failed:", String(e && e.message || e));
+    return NextResponse.json({ ok: false, error: "مشكلة في تنفيذ الطلب" }, { status: 500 });
+  }
+}

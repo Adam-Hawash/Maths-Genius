@@ -69,6 +69,7 @@ import {
   Wrench,
   Brain,
   Swords,
+  Flame,
   EyeOff,
   Lightbulb
 } from "lucide-react";
@@ -99,6 +100,7 @@ import { WorksheetTableReadonly, WorksheetTableEditor, WorksheetFigure, parseTab
 import { BooksManager } from "./BooksManager";
 import { MindMapStudio } from "./MindMapStudio";
 import { TeacherChallengePanel } from "./TeacherChallengePanel";
+import { XpAdminTool } from "./XpAdminTool";
 import { StudentReportDialog, ClassReportDialog } from "@/components/admin/StudentReports";
 import FigureCropEditor from "./FigureCropEditor";
 import { useState, useEffect, useRef, useMemo, Fragment } from "react";
@@ -536,6 +538,7 @@ export function AdminDashboard() {
     /* (2026-و66) تحدي المستر — نزّل تحدي وادخل بنفسك */
   }
             <TabsTrigger value="teacher-challenge" className="text-xs sm:text-sm gap-1 text-amber-600 dark:text-amber-400"><Swords className="h-4 w-4" /><span className="hidden sm:inline">{T("تحدي المستر", "Challenge")}</span></TabsTrigger>
+            <TabsTrigger value="xp-tool" className="text-xs sm:text-sm gap-1 text-orange-600 dark:text-orange-400"><Flame className="h-4 w-4" /><span className="hidden sm:inline">{T("أداة الإكس بي", "XP Tool")}</span></TabsTrigger>
           </TabsList>
 
           <TabsContent value="students"><StudentsManager onStatsRefresh={fetchStats} onViewImage={setImageModalSrc} /></TabsContent>
@@ -609,6 +612,7 @@ export function AdminDashboard() {
     /* (2026-و66) تحدي المستر — سؤال صعب أسبوعي + لوحة ترتيب + دخول المستر بنفسه */
   }
           <TabsContent value="teacher-challenge"><TeacherChallengePanel /></TabsContent>
+          <TabsContent value="xp-tool"><XpAdminTool /></TabsContent>
         </Tabs>
 
         {

@@ -424,6 +424,15 @@ export async function POST(request) {
         return NextResponse.json({ error: "حصلت مشكلة في حفظ النتيجة" }, { status: 500 });
       }
     }
+    /* (و135) تسوية رهان الواجب لو الطالب راهن على الواجب ده —
+       ناجح (50%+) = كسبانة ضعف الرهان، أقل = الرهان بيخصم.
+       مستحيل تكسر التسليم — كل حاجة جوه try/catch جوه المكتبة */
+    try {
+      var mBets = await import("@/lib/homework-bets");
+      await mBets.settleBetOnSubmit(studentId, homeworkId, attemptScore, maxScore);
+    } catch (eBet) {
+      console.error("hw-submit] bet settle error (ignored):", eBet);
+    }
     var hasWriting = writingAnswers.length > 0;
     if (inserted && !hasWriting) {
       var requestOrigin = "";

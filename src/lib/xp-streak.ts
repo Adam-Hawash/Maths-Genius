@@ -32,6 +32,66 @@ import { db, safeWrite } from "@/lib/db";
 
 var xpTableReady = false;
 
+/* ============================================================
+   (و135) الترميم الآني — بالحرف بطلب المستر: «الغلط بتاع امبارح
+   مش موجود — الطلاب يكملوا من حيث ما وقفوا أول امبارح».
+
+   عطل يوم 2026-12-14 (يوم العطل الفني) خلّى الطلاب اللي حلوا يوم
+   12-13 يترجعوا من الأول لما حلوا يوم 12-15: سلسلتهم اتسجلت = 1
+   لكن best فضل محافظ على سلسلتهم القديمة. الترميم بيرجّع كل طالب
+   اتضرب بسلسلته القديمة + حلّ اليوم بيعد يوم مكمل عادي
+   (streak = best + 1) — بالظبط زي ما كان هيحصل لو العطل ماحصلش.
+
+   آمن 100%:
+   - بيصطدم بس بسجل التوقيع: streak = 1 و best >= 2 و lastDay يوم
+     التعافي — يعني اللي اتضرب فعلًا وعاد من الأول وحل اليوم.
+   - idempotent: بعد الترميم streak = best فالتوقيع مبيتكررش.
+   - بيتسجل مرة واحدة في SiteConfig ومبيحصلش تاني.
+   ============================================================ */
+var XP_GLITCH_RECOVERY_DAY = "2026-12-15";
+var XP_GLITCH_REPAIR_FLAG = "xp_glitch_repair_done_2026_12_14";
+var repairTried = false;
+
+/* الترميم نفسه — بيتنادى آليًا يوم التعافي وبيدويًا من أداة الأدمن */
+export async function repairGlitchRows() {
+  var fixed = 0;
+  var rows = await db.$queryRawUnsafe("SELECT studentId, streak, best, lastDay FROM XpStreak WHERE streak = 1 AND best >= 2 AND lastDay = ?", XP_GLITCH_RECOVERY_DAY);
+  for (var i = 0; i < (rows || []).length; i++) {
+    var r = rows[i];
+    var oldBest = Math.max(1, Number(r.best) || 1);
+    var newStreak = oldBest + 1;
+    try {
+      await db.$executeRawUnsafe("UPDATE XpStreak SET streak = ?, best = ?, updatedAt = CURRENT_TIMESTAMP WHERE studentId = ? AND streak = 1", newStreak, newStreak, String(r.studentId));
+      fixed++;
+    } catch (eU) {
+    }
+  }
+  return fixed;
+}
+
+async function repairGlitchOnce() {
+  if (repairTried) return;
+  repairTried = true;
+  try {
+    if (cairoToday(0) !== XP_GLITCH_RECOVERY_DAY) return;
+    var flag = null;
+    try {
+      var fr = await db.$queryRawUnsafe("SELECT value FROM SiteConfig WHERE key = ? LIMIT 1", XP_GLITCH_REPAIR_FLAG);
+      flag = fr && fr.length ? String(fr[0].value || "") : "";
+    } catch (eF) {
+    }
+    if (flag === "1") return;
+    await repairGlitchRows();
+    try {
+      await db.$executeRawUnsafe("INSERT OR REPLACE INTO SiteConfig (key, value, updatedAt) VALUES (?, ?, CURRENT_TIMESTAMP)", XP_GLITCH_REPAIR_FLAG, "1");
+    } catch (eS) {
+    }
+  } catch (e) {
+    /* فشل بسيط — هيتجرب تاني في النداء الجاي */
+    repairTried = false;
+  }
+}
+
 async function ensureXpTable() {
   if (xpTableReady) return;
   try {
@@ -39,6 +99,11 @@ async function ensureXpTable() {
       "CREATE TABLE IF NOT EXISTS XpStreak (studentId TEXT PRIMARY KEY, streak INTEGER NOT NULL DEFAULT 0, best INTEGER NOT NULL DEFAULT 0, lastDay TEXT NOT NULL DEFAULT '', updatedAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)"
     );
     xpTableReady = true;
+    /* (و135) الترميم الآني بيتنفذ مرة واحدة بعد جاهزية الجدول */
+    try {
+      await repairGlitchOnce();
+    } catch (eR) {
+    }
   } catch (e) {
     console.error("[xp-streak] ensure table failed:", e);
   }

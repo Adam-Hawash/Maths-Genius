@@ -7,18 +7,36 @@ export const runtime = "nodejs";
 export async function GET(request) {
   try {
     await ensureArenaTables();
-    var rows = await db.$queryRawUnsafe("SELECT * FROM ChallengeAttempt ORDER BY score DESC, timeMs ASC, createdAt ASC LIMIT 30");
-    var board = (rows || []).map(function(r, i) {
-      return {
-        rank: i + 1,
-        name: String(r.name || "Student"),
-        score: Number(r.score || 0),
-        correctCount: Number(r.correctCount || 0),
-        totalQuestions: Number(r.totalQuestions || 10),
-        timeMs: Number(r.timeMs || 0),
-        createdAt: String(r.createdAt || "")
-      };
-    });
+    /* (و135) لوحة الترتيب — الاسم مرة واحدة بس بعدد النقاط بالحرف
+       بطلب المستر: أفضل محاولة لكل طالب، مش محاولة ورا محاولة */
+    var rows = await db.$queryRawUnsafe("SELECT * FROM ChallengeAttempt ORDER BY score DESC, timeMs ASC, createdAt ASC LIMIT 400");
+    var bestByKey = {};
+    var keyOrder = [];
+    for (var i = 0; i < (rows || []).length; i++) {
+      var r = rows[i];
+      var sid = String(r.studentId || "").trim();
+      var key = sid ? "s:" + sid : "n:" + String(r.name || "طالب").trim();
+      if (!bestByKey[key]) {
+        bestByKey[key] = {
+          rank: 0,
+          name: String(r.name || "Student"),
+          score: Number(r.score || 0),
+          correctCount: Number(r.correctCount || 0),
+          totalQuestions: Number(r.totalQuestions || 10),
+          timeMs: Number(r.timeMs || 0),
+          createdAt: String(r.createdAt || "")
+        };
+        keyOrder.push(key);
+      }
+    }
+    var board = keyOrder.map(function(k) {
+      return bestByKey[k];
+    }).sort(function(a, b) {
+      if (b.score !== a.score) return b.score - a.score;
+      if (a.timeMs !== b.timeMs) return a.timeMs - b.timeMs;
+      return String(a.createdAt).localeCompare(String(b.createdAt));
+    }).slice(0, 30);
+    for (var j = 0; j < board.length; j++) board[j].rank = j + 1;
     return NextResponse.json({ ok: true, board });
   } catch (e) {
     console.error("[challenges/attempt GET] failed:", String(e && e.message || e));

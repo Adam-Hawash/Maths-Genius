@@ -72,20 +72,28 @@ export async function GET(request) {
         "SELECT * FROM ChallengeEntry WHERE challengeId = ? ORDER BY correct DESC, timeMs ASC, createdAt ASC LIMIT 50",
         active.id
       );
+      /* (و135) الاسم مرة واحدة — حماية إضافية: لو نفس الطالب له أكثر
+         من إجابة متسجلة بنفس الخطأ، بنعرض أفضلها بس بالحرف بطلب المستر */
+      var seenEntryKey = {};
       var rank = 0;
       for (var e = 0; e < (entries || []).length; e++) {
         var en = entries[e];
+        var eSid = String(en.studentId || "").trim();
+        var eName = String(en.name || "طالب").trim();
+        var eKey = en.isTeacher ? "t" : eSid ? "s:" + eSid : "n:" + eName;
+        if (seenEntryKey[eKey]) continue;
+        seenEntryKey[eKey] = 1;
         rank++;
         leaderboard.push({
           rank,
-          name: String(en.name || "طالب"),
+          name: eName,
           isTeacher: !!Number(en.isTeacher || 0),
           correct: !!Number(en.correct || 0),
           timeMs: Number(en.timeMs || 0),
           choice: Number(en.choice),
           createdAt: String(en.createdAt || "")
         });
-        if (studentId && String(en.studentId || "") === studentId) {
+        if (studentId && eSid === studentId) {
           myEntry = { choice: Number(en.choice), correct: !!Number(en.correct || 0), timeMs: Number(en.timeMs || 0) };
         }
       }

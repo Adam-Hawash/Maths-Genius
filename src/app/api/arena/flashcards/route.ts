@@ -19,17 +19,35 @@ export async function GET(request) {
     var url = new URL(request.url);
     var mode = String(url.searchParams.get("mode") || "round");
     if (mode === "board") {
-      var rows = await db.$queryRawUnsafe("SELECT * FROM FlashcardScore ORDER BY score DESC, createdAt ASC LIMIT 30");
-      var board = (rows || []).map(function(r, i2) {
-        return {
-          rank: i2 + 1,
-          name: String(r.name || "طالب"),
-          score: Number(r.score || 0),
-          correctCount: Number(r.correctCount || 0),
-          totalCards: Number(r.totalCards || 10),
-          createdAt: String(r.createdAt || "")
-        };
-      });
+      /* (و135) لوحة الشرف — الاسم مرة واحدة بس بعدد النقاط بالحرف
+         بطلب المستر: أفضل جولة لكل طالب، مش جولة ورا جولة */
+      var rows = await db.$queryRawUnsafe("SELECT * FROM FlashcardScore ORDER BY score DESC, correctCount DESC, createdAt ASC LIMIT 400");
+      var bestByKey = {};
+      var keyOrder = [];
+      for (var i0 = 0; i0 < (rows || []).length; i0++) {
+        var rr = rows[i0];
+        var sid0 = String(rr.studentId || "").trim();
+        var key0 = sid0 ? "s:" + sid0 : "n:" + String(rr.name || "طالب").trim();
+        if (!bestByKey[key0]) {
+          bestByKey[key0] = {
+            rank: 0,
+            name: String(rr.name || "طالب"),
+            score: Number(rr.score || 0),
+            correctCount: Number(rr.correctCount || 0),
+            totalCards: Number(rr.totalCards || 10),
+            createdAt: String(rr.createdAt || "")
+          };
+          keyOrder.push(key0);
+        }
+      }
+      var board = keyOrder.map(function(k0) {
+        return bestByKey[k0];
+      }).sort(function(a0, b0) {
+        if (b0.score !== a0.score) return b0.score - a0.score;
+        if (b0.correctCount !== a0.correctCount) return b0.correctCount - a0.correctCount;
+        return String(a0.createdAt).localeCompare(String(b0.createdAt));
+      }).slice(0, 30);
+      for (var j0 = 0; j0 < board.length; j0++) board[j0].rank = j0 + 1;
       return NextResponse.json({ ok: true, board });
     }
     if (mode === "deck") {
