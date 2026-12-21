@@ -1,7 +1,14 @@
 import { NextResponse } from "next/server";
 import { GATE_HEADER, GATE_TOKEN } from "@/lib/gate";
 var HSTS = "max-age=63072000; includeSubDomains";
-var CSP_UPGRADE = "upgrade-insecure-requests";
+/* (و150) سياسة المحتوى الكاملة — طلب التدقيق الأمني:
+   default-src 'self' + سكربتات المنصة نفسها بس (inline ضروري لـ hydration)،
+   object-src none + base-uri self + form-action self + frame-ancestors self
+   (مفيش موقع تاني يقدر يحط المنصة في iframe)، والوسائط/الخطوط/الاتصال
+   https بس — فيديوهات المستر وDrive والخطوط شغالة، وhttp Plain ممنوع.
+   بيتحط على صفحات المنصة لما الطلب https فعلاً — نشر Coolify عبر
+   http://IP:PORT بيفضل شغال من غير ما يتقفل بره */
+var CSP_STRICT = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data: https://fonts.gstatic.com https:; connect-src 'self' https: wss:; frame-src 'self' https:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests";
 var ADMIN_COOKIE = "mg_admin_sess";
 function hasAdmin(request) {
   try {
@@ -17,7 +24,7 @@ function secure(res) {
   /* HSTS — المتصفح بعد أول زيارة بيفضل HTTPS إجباري سنتين */
   res.headers.set("Strict-Transport-Security", HSTS);
   res.headers.set("X-Content-Type-Options", "nosniff");
-  res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.headers.set("Referrer-Policy", "no-referrer");
   res.headers.set("X-Frame-Options", "SAMEORIGIN");
   res.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
   return res;
@@ -94,7 +101,7 @@ export function proxy(request) {
   var response = NextResponse.next();
   secure(response);
   if (isHttps) {
-    response.headers.set("Content-Security-Policy", CSP_UPGRADE);
+    response.headers.set("Content-Security-Policy", CSP_STRICT);
   }
   return response;
 }

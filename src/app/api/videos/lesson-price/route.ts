@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { verifyAdminRequest } from "@/lib/admin-session";
 export const runtime = "nodejs";
 var _columnsHealed = false;
 async function healVideoColumns() {
@@ -24,6 +25,13 @@ async function healVideoColumns() {
 }
 export async function POST(request) {
   try {
+    /* (و150 التحصين) بوابة الأدمن — أسعار الدروس عملية إدارية: من غير جلسة أدمن حقيقية (كوكي موقّع) مرفوضة فورًا */
+    try {
+      var _aidAdmin = await verifyAdminRequest();
+      if (!_aidAdmin) return NextResponse.json({ error: "غير مصرح — تسجيل دخول الأدمن مطلوب" }, { status: 401 });
+    } catch (_eGate) {
+      return NextResponse.json({ error: "غير مصرح — تسجيل دخول الأدمن مطلوب" }, { status: 401 });
+    }
     const body = await request.json();
     const groupKey = String(body.groupKey || "");
     const videoId = String(body.videoId || "");

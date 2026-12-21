@@ -3,7 +3,7 @@ import { storeGrade } from "@/lib/grade-names";
 import { db } from "@/lib/db";
 import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
 import { cleanStr, normPhone, cleanPassword } from "@/lib/validate";
-import { hashPassword } from "@/lib/student-auth";
+import { storePassword } from "@/lib/student-auth";
 export const dynamic = "force-dynamic";
 export async function POST(req) {
   try {
@@ -41,8 +41,9 @@ export async function POST(req) {
       data: {
         name: String(name).trim(),
         phone: cleanPhone,
-        /* التحصين v2: الباسورد بيتخزّن bcrypt hash من أول مرة */
-        password: hashPassword(password),
+        /* (و150 التحصين) كلمة السر نص صريح منسّق بطلب المستر — تظهر للمستر
+           في لوحة التحكم زي ما الطالب كتبها، والمقارنة بتظل مطبّعة */
+        password: storePassword(password),
         /* (S-4a — توحيد الصفوف) الكتابة دايمًا بالاسم المعتمد الكامل */
         grade: storeGrade(grade || "تالتة إعدادي"),
         parentName: parentName ? String(parentName).trim() : "",

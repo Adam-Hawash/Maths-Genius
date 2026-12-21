@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "prisma generate && next build",
     "start": "next start",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "test:security": "playwright test security-audit.spec.ts",
+    "audit:api": "node api-security-check.js"
   },
   "dependencies": {
     "@libsql/client": "0.8.1",
@@ -58,6 +60,7 @@
   },
   "devDependencies": {
     "@types/katex": "^0.16.8",
-    "@types/web-push": "^3.6.4"
+    "@types/web-push": "^3.6.4",
+    "@playwright/test": "^1.49.1"
   }
 }

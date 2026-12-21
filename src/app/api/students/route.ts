@@ -4,7 +4,7 @@ import { verifyAdminRequest, getSessionSecret } from "@/lib/admin-session";
 import { makeLibsqlClient, ensureSchema } from "@/lib/ensure-schema";
 import { gradeWhere, storeGrade } from "@/lib/grade-names";
 import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
-import { passwordMatches, hashPassword, looksHashed } from "@/lib/student-auth";
+import { passwordMatches } from "@/lib/student-auth";
 var schemaReady = null;
 function ensureStudentSchema() {
   if (!schemaReady) {
@@ -269,12 +269,10 @@ export async function GET(request) {
         if (!password || !pwOk) {
           return NextResponse.json({ students: [], total: 0, page: 1, pageSize: 1, totalPages: 0, reason: "wrong_password" }, { status: 403, headers: noStore });
         }
-        try {
-          if (!looksHashed(storedPw)) {
-            await db.student.update({ where: { id: student.id }, data: { password: hashPassword(password) } });
-          }
-        } catch (ePwUp) {
-        }
+        /* (و150 التحصين) اتشالت «الترقية لبكريبت بعد أول دخول» — هي كانت اللي
+           بتحوّل كلمات سر الطلاب لحاشات مش مقروءة في لوحة التحكم وتخلي
+           «الباسورد الصح بيتقول غلط» للمسارات القديمة. المقارنة نفسها
+           بقى bcrypt-aware للهashes القديمة الموجودة أصلًا (في المكتبة) */
         var st = student.status;
         if (st === "rejected" || st === "refused") {
           return NextResponse.json(
@@ -572,9 +570,10 @@ export async function POST(request) {
           status,
           parentName,
           parentPhone,
-          /* التحصين v3: كلمة السر بتتخزن متشفرة (bcrypt) من أول تسجيل —
-             مش نص صريح مستنى أول دخول */
-          password: hashPassword(password),
+          /* (و150 التحصين) كلمة السر بتتخزن نص صريح منسّق بطلب المستر —
+             تظهر للمستر في لوحة التحكم زي ما الطالب كتبها بالظبط،
+             والمقارنة بتظل مطبّعة/bcrypt-aware للهashes القديمة */
+          password: storePassword(password),
           deviceId,
           deviceFp,
           deviceTraits,

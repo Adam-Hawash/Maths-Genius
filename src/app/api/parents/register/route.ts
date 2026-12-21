@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db, safeWrite } from "@/lib/db";
 import { ensureParentStudentTable, linkParentStudent } from "@/lib/parent-students";
 import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
-import { passwordMatches, hashPassword } from "@/lib/student-auth";
+import { storePassword } from "@/lib/student-auth";
 var parentDdlDone = null;
 function ensureParentTable() {
   if (!parentDdlDone) {
@@ -309,7 +309,7 @@ export async function POST(request) {
             phone: parentPhoneNorm,
             /* التحصين v2: باسورد ولي الأمر بيتخزّن hash من أول مرة
               (متطبّق عليه foldArabic عشان يفضل متوافق مع تطبيع الدخول) */
-            password: hashPassword(foldArabic(parentPassword)),
+            password: storePassword(parentPassword),
             studentId: student.id
           }
         });

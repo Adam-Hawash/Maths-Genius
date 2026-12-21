@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { db, safeWrite } from "@/lib/db";
 import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
-import { passwordMatches, hashPassword, looksHashed } from "@/lib/student-auth";
+import { passwordMatches } from "@/lib/student-auth";
+
 var parentDdlDone = null;
 function ensureParentTable() {
   if (!parentDdlDone) {
@@ -92,14 +93,9 @@ export async function POST(request) {
     if (!parent || !passwordMatches(foldArabic(String(parent.password || "")), foldArabic(password))) {
       return NextResponse.json({ error: "الباسورد أو الرقم بتاعك غلط" }, { status: 401 });
     }
-    try {
-      if (!looksHashed(String(parent.password || ""))) {
-        await safeWrite(function() {
-          return db.$executeRawUnsafe("UPDATE Parent SET password = ?, updatedAt = CURRENT_TIMESTAMP WHERE id = ?", hashPassword(foldArabic(password)), String(parent.id));
-        });
-      }
-    } catch (ePwUp) {
-    }
+    /* (و150 التحصين) اتشالت «الترقية لبكريبت بعد أول دخول» — هي كانت اللي
+       بتخلي باسوردات الاباء حاشات مش مقروءة في لوحة التحكم. المقارنة
+       نفسها bcrypt-aware للهashes القديمة (في المكتبة) */
     var student = null;
     try {
       student = await db.student.findUnique({ where: { id: parent.studentId } });

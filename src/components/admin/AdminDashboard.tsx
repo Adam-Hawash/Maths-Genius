@@ -246,6 +246,7 @@ export function AdminDashboard() {
       if (!r.ok) {
         try {
           localStorage.removeItem("mg_admin");
+          localStorage.removeItem("mg_admin_community_seen");
         } catch (e) {
         }
         window.location.href = "/";
@@ -314,7 +315,7 @@ export function AdminDashboard() {
     };
   }, []);
   const [newCommunityCount, setNewCommunityCount] = useState(0);
-  const adminCommunitySeenKey = "mg_admin_community_seen";
+  const adminCommunitySeenKey = "mg_notice_community";
   useEffect(function() {
     var alive = true;
     var check = async function() {
