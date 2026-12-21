@@ -122,7 +122,7 @@ export function XpAdminTool() {
               <h4 className="font-black text-sm text-red-700 dark:text-red-400">التحدي الجديد — إعادة كاملة</h4>
             </div>
             <p className="text-[11px] text-muted-foreground leading-relaxed">
-              زرار واحد بيلغي التحدي الشغّال، وبيمسح كل السلاسل ولوحات الترتيب القديمة (ساحة + فلاش كاردز)، وبيبدأ تحدي جديد 15 يوم (15 سؤال من السهل للصعب — الجائزة {data && data.challenge ? data.challenge.prize : "200 جنيه"}) من يوم 1 للكل، وبيبعت إشعار لكل الموبايلات (طلاب + أولياء أمور) — كل ده مرة واحدة وبس.
+              زرار واحد بيلغي التحدي الشغّال، وبيمسح كل السلاسل ولوحات الترتيب القديمة (ساحة + فلاش كاردز)، وبيبدأ تحدي جديد 15 يوم (15 سؤال من السهل للصعب — الجائزة {data && data.challenge ? data.challenge.prize : "جائزة كبيرة من مستر وائل"}) من يوم 1 للكل، وبيبعت إشعار لكل الموبايلات (طلاب + أولياء أمور) — كل ده مرة واحدة وبس.
             </p>
             {data && data.challenge && data.challenge.startDay ? <p className="text-[10px] text-muted-foreground">التحدي الحالي بدأ يوم: <span dir="ltr" className="font-bold">{data.challenge.startDay}</span> · عدد السلاسل: {data.xp ? data.xp.length : 0}</p> : null}
             <Button className="w-full gap-2 font-black bg-red-600 hover:bg-red-700 text-white" disabled={!!busy || loading} onClick={function() {

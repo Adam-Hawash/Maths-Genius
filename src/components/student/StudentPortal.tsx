@@ -46,6 +46,9 @@ import { MathKeyboard } from "@/components/student/MathKeyboard";
 import { SecurePlayerModal } from "@/components/student/SecurePlayerModal";
 import { ExamResultViewer } from "@/components/student/ExamResultViewer";
 import { StudentComplaints } from "@/components/student/StudentComplaints";
+import { XpChallengeBanner } from "@/components/student/XpChallengeBanner";
+import { XpDailyChallenge } from "@/components/student/XpDailyChallenge";
+import { XpAnnouncementModal } from "@/components/student/XpAnnouncementModal";
 import { InstallPwaButton } from "@/components/InstallPwaButton";
 import { BooksTab } from "@/components/student/BooksTab";
 import { useAntiCheat, AntiCheatModal, AntiCheatBadge } from "@/components/student/useAntiCheat";
@@ -609,10 +612,20 @@ function StudentPortalInner() {
       </div>
 
       {
-    /* (و148ب) تحدي الإكس بي اتلغى من منصة ماث جينيس خالص بطلب المستر الحرفي:
-       «الغي تحدي الاكس بي من منصة ماجينيس وذا كولا الناس وخليه موجود بس
-       في منصة مستر شريف السيد» — البانر وكارت الـ15 سؤال والمودال كلهم اتشالوا */
+    /* (و151) تحدي الإكس بي رجع لمنصة مستر وائل بطلب المستر الحرفي:
+       «ارفع تحدي الاكس بي زي اللي في منصة مستر شريف بالظبط ال 15 يوم والكلام
+       ده في منصة مستر وائل بس بدل ما الجائزة تكون 200 جنيه ما تذكرش الجائزة،
+       قول جائزة كبيرة من مستر وائل بس» — نفس الـ15 يوم ونفس التفاصيل
+       والمودال الافتتاحي والإشعارات، والجائزة بصيغة «جائزة كبيرة من مستر وائل» */
   }
+      <div className="px-4 pt-4 space-y-3">
+        <XpChallengeBanner />
+        {
+    /* (و137) التحدي الجديد — 15 سؤال من السهل للصعب + اشعار افتتاحي */
+  }
+        <XpDailyChallenge />
+      </div>
+      <XpAnnouncementModal />
 
       {
     /* Tab Content */
