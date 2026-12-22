@@ -3,6 +3,7 @@ import crypto from "crypto";
 import { db } from "@/lib/db";
 export const ADMIN_COOKIE = "mg_admin_sess";
 const SESSION_DAYS = 90;
+/* (و151) علم التدوير اترقّى لـ v2 — السر القديم اتسرّب في bundle المنصة واتنشر لكل زائر (اكتشفه الفاحص) — أول إقلاع بعد النشر بيلد سر جلسات أدمن جديد تمامًا فكل الكوكي القديمة بتبقى ملغاة */
 var secretRotChecked = false;
 async function ensureSecretRotated() {
   if (secretRotChecked) return;
@@ -10,7 +11,7 @@ async function ensureSecretRotated() {
   try {
     var flag = null;
     try {
-      flag = await db.siteConfig.findUnique({ where: { key: "admin_secret_rotated_v1" } });
+      flag = await db.siteConfig.findUnique({ where: { key: "admin_secret_rotated_v2" } });
     } catch (e0) {
     }
     if (!flag || flag.value !== "1") {
@@ -30,7 +31,7 @@ async function ensureSecretRotated() {
       } catch (e2) {
       }
       try {
-        await db.siteConfig.create({ data: { key: "admin_secret_rotated_v1", value: "1" } });
+        await db.siteConfig.create({ data: { key: "admin_secret_rotated_v2", value: "1" } });
       } catch (e3) {
       }
     }

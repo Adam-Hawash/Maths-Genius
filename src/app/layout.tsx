@@ -52,7 +52,24 @@ export default async function RootLayout({
         }, 3e3);
       })
     ]);
+    /* (و151) التحصين الأمني الحرج: منع أي أسرار من الوصول للمتصفح إطلاقًا —
+       الفاحص اكتشف إن admin_session_secret (سر توقيع جلسات الأدمن)
+       كان بيتسرّل في window.__INITIAL_CONFIG__ على كل صفحة لكل زائر —
+       دلوقتي نفس فلترة الأسرار بتاعة مسارات الـ API بتتنطبق هنا:
+       مفتاح أي سر/توكن/باسورد/ويبهوك ما يخرجش من السيرفر أبدًا */
+    var SECRET_CONFIG_KEYS = ["admin_session_secret", "msg_channel", "session_secret"];
+    var SECRET_KEY_PATTERN = /apikey|secret|token|password|webhook|private|bearer|credential|vapidprivate|pwd|device/i;
+    var SYSTEM_KEYS = ["adminsessionsecret", "sessionsecretv1", "pwdsecurev1", "pwdforcereset", "deviceresetv5", "adminsecretrotatedv1", "adminsecretrotatedv2", "msgchannel"];
+    var JUNK_KEYS = ["id", "isadmin", "role", "name", "totalpoints", "testcheckonly"];
+    var layoutIsSecretKey = function(key) {
+      var k = String(key || "").toLowerCase().replace(/[\s_-]+/g, "");
+      if (SECRET_CONFIG_KEYS.indexOf(String(key || "")) !== -1) return true;
+      if (SYSTEM_KEYS.indexOf(k) !== -1) return true;
+      if (JUNK_KEYS.indexOf(k) !== -1) return true;
+      return SECRET_KEY_PATTERN.test(k);
+    };
     for (var i = 0; i < configs.length; i++) {
+      if (layoutIsSecretKey(configs[i].key)) continue;
       initialConfig[configs[i].key] = configs[i].value;
     }
   } catch (e) {
