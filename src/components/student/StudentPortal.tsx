@@ -46,7 +46,8 @@ import { MathKeyboard } from "@/components/student/MathKeyboard";
 import { SecurePlayerModal } from "@/components/student/SecurePlayerModal";
 import { ExamResultViewer } from "@/components/student/ExamResultViewer";
 import { StudentComplaints } from "@/components/student/StudentComplaints";
-import { XpChallengeBanner } from "@/components/student/XpChallengeBanner";
+/* (و156) الكارت الأسود — منقول من منصة مستر شريف بالحرف بطلب المستر */
+import { XpChallengeModal } from "@/components/student/XpChallengeModal";
 import { XpDailyChallenge } from "@/components/student/XpDailyChallenge";
 import { XpAnnouncementModal } from "@/components/student/XpAnnouncementModal";
 import { InstallPwaButton } from "@/components/InstallPwaButton";
@@ -397,6 +398,12 @@ function StudentPortalInner() {
     }
         <div className="mx-auto max-w-4xl space-y-5">
           {
+      /* (و156) الكارت الأسود بتاع سؤال اليوم يظهر على طول أول ما الطالب
+         يفتح المنصة — زي منصة مستر شريف بالحرف بطلب المستر:
+         «أول ما الطالب يفتح المنصة يجي له الإشعار وكده» */
+    }
+          <XpChallengeModal studentName={currentStudent?.name?.split(" ")[0] || ""} />
+          {
       /* Welcome Card + Quick Actions on top */
     }
           <Card className="bg-gradient-to-br from-primary/10 via-primary/5 to-transparent border-primary/20">
@@ -612,19 +619,19 @@ function StudentPortalInner() {
       </div>
 
       {
-    /* (و151) تحدي الإكس بي رجع لمنصة مستر وائل بطلب المستر الحرفي:
-       «ارفع تحدي الاكس بي زي اللي في منصة مستر شريف بالظبط ال 15 يوم والكلام
-       ده في منصة مستر وائل بس بدل ما الجائزة تكون 200 جنيه ما تذكرش الجائزة،
-       قول جائزة كبيرة من مستر وائل بس» — نفس الـ15 يوم ونفس التفاصيل
-       والمودال الافتتاحي والإشعارات، والجائزة بصيغة «جائزة كبيرة من مستر وائل» */
+    /* (و156) تحدي الـ XP بالكارت الأسود — منقول من منصة مستر شريف بالحرف
+       بطلب المستر: «في منصة مستر وائل عاوز الـ XP زي بتاع مستر شريف
+       بالظبط، الكارت الأسود، وأول ما الطالب يفتح المنصة يجي له الإشعار
+       وكده» — الكارت الثابت + الكارت الأسود اللي بيفتح لوحده + إشعار
+       التحدي الجديد، والجائزة بصيغة «جائزة كبيرة من مستر وائل» */
   }
       <div className="px-4 pt-4 space-y-3">
-        <XpChallengeBanner />
         {
-    /* (و137) التحدي الجديد — 15 سؤال من السهل للصعب + اشعار افتتاحي */
+    /* (و156) التحدي الجديد — كارت أسود إنجليزي 💎 — 15 سؤال من السهل للصعب */
   }
         <XpDailyChallenge />
       </div>
+      <XpChallengeModal studentName={currentStudent?.name?.split(" ")[0] || ""} />
       <XpAnnouncementModal />
 
       {

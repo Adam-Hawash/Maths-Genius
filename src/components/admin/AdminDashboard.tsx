@@ -1158,7 +1158,11 @@ function StudentsManager({ onStatsRefresh, onViewImage }) {
                     <p className="text-xs text-muted-foreground">{s.phone}</p>
                     {
     /* (2026-و29) طلب المستر الحرفي: الرقم والباسورد اللي الطالب دخل بيه
-       ظاهرين في اللوحة عشان نساعده لما ينسى — زرار نسخ جنب كل واحد */
+       ظاهرين في اللوحة عشان نساعده لما ينسى — زرار نسخ جنب كل واحد
+       (و156 خزنة كلمات السر) بطلب المستر: «في منصة مستر وائل الباسوردات
+       مش ظاهرة، محتاج تظهرها هي كمان» — الباسورد بيوصل مفكوك من السيرفر
+       بس للوجة الأدمن، والقاعدة كلها متشفّرة. اللي حاشه قديم بيتظهر
+       كلمته أوتوماتيك أول ما الطالب يدخل تاني + زرار تحطّ جديدة */
   }
                     {s.password ? <button
     type="button"
@@ -1172,7 +1176,28 @@ function StudentsManager({ onStatsRefresh, onViewImage }) {
         toast.error("انسخها يدويًا: " + s.password);
       }
     }}
-  >🔑 {s.password}</button> : <span className="text-[10px] text-muted-foreground">🔑 —</span>}
+  >🔑 {s.password}</button> : s.passwordIsHashed ? <button
+    type="button"
+    className="text-[10px] font-mono bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/40 rounded px-1.5 py-0.5 text-amber-600 dark:text-amber-400 transition-colors cursor-pointer"
+    title="كلمة السر متخزنة حاش من نسخة قديمة — أول ما الطالب يدخل تاني هتظهر هنا أوتوماتيك، أو اضغط تكتب كلمة سر جديدة تظهر وتتنسخ عادي"
+    onClick={async function() {
+      var np = "";
+      try { np = window.prompt("كلمة السر الجديدة للطالب «" + (s.name || "") + "» — اكتبها وهي هتتخزن متشفّرة وتظهر هنا زي أي كلمة سر عادي:", "") || ""; } catch (eP) { np = ""; }
+      np = String(np).trim();
+      if (!np) return;
+      try {
+        const rr = await fetch("/api/students/" + s.id, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: np }) });
+        if (rr.ok) {
+          toast.success("تم تحديث كلمة السر — دلوقتي ظاهرة عادي");
+          loadStudents(false);
+        } else {
+          toast.error("فشل تحديث كلمة السر — جرّب تاني");
+        }
+      } catch (eR) {
+        toast.error("حصل خطأ في الاتصال — جرّب تاني");
+      }
+    }}
+  >🔒 متشفّرة — بتظهر أول ما الطالب يدخل تاني</button> : <span className="text-[10px] text-muted-foreground">🔑 —</span>}
                   </div>
                   <p className="text-xs text-muted-foreground">ولي الأمر: {s.parentName} <span dir="ltr">({s.parentPhone})</span></p>
                   <div className="flex items-center gap-3 flex-wrap">

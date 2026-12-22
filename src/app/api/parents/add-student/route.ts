@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import { db, safeWrite } from "@/lib/db";
 import { linkParentStudent, listParentStudents, normPhone, normName, normPwd } from "@/lib/parent-students";
 import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
-import { passwordMatches, storePassword } from "@/lib/student-auth";
+import { passwordMatches, storePassword, hashPassword } from "@/lib/student-auth";
+import { encPw } from "@/lib/password-vault";
 var parentDdlDone = null;
 function ensureParentTable() {
   if (!parentDdlDone) {
@@ -113,13 +114,16 @@ export async function POST(request) {
         return NextResponse.json({ error: "الرقم ده مسجل به حساب طالب بالفعل — استخدم «ربط حساب موجود»" }, { status: 409 });
       }
       var pid = "st_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+      /* (و156 خزنة كلمات السر) حاش bcrypt + نسخة AES — مفيش نص صريح في القاعدة */
+      var newPwdEnc = await encPw(storePassword(newPwd));
       await safeWrite(function() {
         return db.$executeRawUnsafe(
-          "INSERT INTO Student (id, name, phone, password, grade, status, parentName, parentPhone, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+          "INSERT INTO Student (id, name, phone, password, passwordEnc, grade, status, parentName, parentPhone, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
           pid,
           newName,
           newPhone,
-          storePassword(newPwd),
+          hashPassword(newPwd),
+          newPwdEnc,
           newGrade || "",
           String(parent.name || ""),
           parentPhoneNorm

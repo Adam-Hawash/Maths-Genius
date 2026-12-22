@@ -1,7 +1,7 @@
 // @ts-nocheck
 "use client";
 /* ============================================================
-   (و137) اشعار أول ما الطالب يفتح الموبايل — بالحرف بطلب المستر:
+   (و138) اشعار أول ما الطالب يفتح الموبايل — بالحرف بطلب المستر:
    «تدي اشعارات على كل الموبايلات واشعارات اول ما الطالب يفتح
    الموبايل يقول له سجل دخول في تحدي جديد نزل وكده».
 
@@ -17,6 +17,8 @@ import { Bell, BellOff, Loader2, Rocket, Trophy, CalendarDays } from "lucide-rea
 import { toast } from "sonner";
 import { getMyPhone } from "@/lib/my-identity";
 import { enableStudentPush, isStudentPushEnabled } from "@/lib/student-push-client";
+/* (و156) تحدي الـ XP شغال على منصة مستر وائل كلها — منقول من مستر شريف بالحرف */
+import { isXpChallengePlatform } from "@/lib/xp-challenge-platform";
 
 export function XpAnnouncementModal() {
   var [open, setOpen] = useState(false);
@@ -26,6 +28,8 @@ export function XpAnnouncementModal() {
   var [pushBusy, setPushBusy] = useState(false);
 
   useEffect(function() {
+    /* (و156) منصة مستر وائل — إشعار التحدي الجديد شغال على المنصة كلها */
+    if (!isXpChallengePlatform()) return;
     var phone = getMyPhone();
     if (!phone) return;
     (async function() {
@@ -99,7 +103,7 @@ export function XpAnnouncementModal() {
             <ul className="text-xs text-muted-foreground leading-relaxed space-y-1.5">
               <li className="flex items-center gap-2"><CalendarDays className="h-3.5 w-3.5 text-orange-500 shrink-0" /> تحدي 15 يوم — سؤال واحد كل يوم، وبدأنا من يوم 1</li>
               <li className="flex items-center gap-2"><Rocket className="h-3.5 w-3.5 text-orange-500 shrink-0" /> 15 سؤال بتدرّج من السهل للصعب</li>
-              <li className="flex items-center gap-2"><Trophy className="h-3.5 w-3.5 text-amber-500 shrink-0" /> الجائزة <span className="font-black text-amber-700 dark:text-amber-400">{prize}</span> زي ما هي</li>
+              <li className="flex items-center gap-2"><Trophy className="h-3.5 w-3.5 text-amber-500 shrink-0" /> الجائزة <span className="font-black text-amber-700 dark:text-amber-400">{prize}</span></li>
             </ul>
             <p className="text-[11px] text-muted-foreground leading-relaxed">
               ادخل كل يوم وحل سؤالك — يوم من غير حل بيرجعك من يوم 1، فمتفوّتش!

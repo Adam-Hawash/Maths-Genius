@@ -1,10 +1,12 @@
+// @ts-nocheck
 import { NextResponse } from "next/server";
 import { db, safeWrite } from "@/lib/db";
 import { verifyAdminRequest, getSessionSecret } from "@/lib/admin-session";
 import { makeLibsqlClient, ensureSchema } from "@/lib/ensure-schema";
 import { gradeWhere, storeGrade } from "@/lib/grade-names";
 import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
-import { passwordMatches } from "@/lib/student-auth";
+import { passwordMatches, storePassword, looksHashed, hashPassword } from "@/lib/student-auth";
+import { encPw, adminPasswordOut, kickPasswordVaultBackfill } from "@/lib/password-vault";
 import { createStudentToken, getStudentSessionSecret, STUDENT_COOKIE, studentCookieOptions } from "@/lib/student-session";
 var schemaReady = null;
 function ensureStudentSchema() {
@@ -27,6 +29,15 @@ function ensureStudentSchema() {
       try {
         await db.$executeRawUnsafe("ALTER TABLE Student ADD COLUMN groupId TEXT DEFAULT ''");
       } catch (e) {
+      }
+      /* (و156) خزنة كلمات السر — عمود النسخة المتشفّرة + ترميم النصوص الصريحة القديمة */
+      try {
+        await db.$executeRawUnsafe("ALTER TABLE Student ADD COLUMN passwordEnc TEXT DEFAULT ''");
+      } catch (ePw) {
+      }
+      try {
+        kickPasswordVaultBackfill();
+      } catch (ePwK) {
       }
       try {
         var flag = null;
@@ -273,7 +284,25 @@ export async function GET(request) {
         /* (و150 التحصين) اتشالت «الترقية لبكريبت بعد أول دخول» — هي كانت اللي
            بتحوّل كلمات سر الطلاب لحاشات مش مقروءة في لوحة التحكم وتخلي
            «الباسورد الصح بيتقول غلط» للمسارات القديمة. المقارنة نفسها
-           بقى bcrypt-aware للهashes القديمة الموجودة أصلًا (في المكتبة) */
+           بقى bcrypt-aware للهashes القديمة الموجودة أصلًا (في المكتبة)
+           (و156 خزنة كلمات السر) اللي عنده حاش قديم ومفيش نسخة صريحة:
+           أول دخول صح بنمسك النص الصريح من دخوله وبنسجّله متشفّر AES —
+           كلمة السر بتظهر للمستر في اللوحة أوتوماتيك من غير أي خطوة يدوية */
+        try {
+          if (!String(student.passwordEnc || "")) {
+            var vaultPlain = looksHashed(String(student.password || ""))
+              ? storePassword(password)
+              : String(student.password || "");
+            if (vaultPlain) {
+              var vaultEnc = await encPw(vaultPlain);
+              if (vaultEnc) {
+                await db.student.update({ where: { id: student.id }, data: { passwordEnc: vaultEnc } });
+                student.passwordEnc = vaultEnc;
+              }
+            }
+          }
+        } catch (eVault) {
+        }
         var st = student.status;
         if (st === "rejected" || st === "refused") {
           return NextResponse.json(
@@ -498,12 +527,20 @@ export async function GET(request) {
       } catch (bkErr) {
       }
     }
-    var studentsWithStats = students.map(function(s) {
-      return { ...s, watchedVideoCount: watchMap[s.id] || 0, lastDeviceBlock: blockMap[s.id] || null };
-    });
+    /* (و156 خزنة كلمات السر) بطلب المستر الحرفي: «في منصة مستر وائل
+       الباسوردات مش ظاهرة، محتاج تظهرها هي كمان» — اللوحة بتعرض كلمة
+       السر الصريحة بس للوجة الأدمن: الفك بيحصل هنا سيرفريًا بعد ما جلسة
+       الأدمن اتأكدت، والعمود المشفّر عمره ما بيطلع في الرد */
+    var studentsWithStats = await Promise.all(students.map(async function(s) {
+      var base = scrubStudentOut({ ...s, watchedVideoCount: watchMap[s.id] || 0, lastDeviceBlock: blockMap[s.id] || null });
+      var pwOut = await adminPasswordOut(s);
+      base.password = pwOut.password;
+      base.passwordIsHashed = pwOut.passwordIsHashed;
+      return base;
+    }));
     return NextResponse.json({
       students: studentsWithStats.map(function(x) {
-        return scrubStudentOut(x);
+        return x;
       }),
       total,
       page,
@@ -588,10 +625,11 @@ export async function POST(request) {
           status,
           parentName,
           parentPhone,
-          /* (و150 التحصين) كلمة السر بتتخزن نص صريح منسّق بطلب المستر —
-             تظهر للمستر في لوحة التحكم زي ما الطالب كتبها بالظبط،
-             والمقارنة بتظل مطبّعة/bcrypt-aware للهashes القديمة */
-          password: storePassword(password),
+          /* (و156 خزنة كلمات السر) حاش bcrypt للمقارنة + نسخة AES للعرض
+             للأدمن بس — بتظهر للمستر زي ما الطالب كتبها بالظبط،
+             ومفيش نص صريح في القاعدة يقدر أي هكر يقراه */
+          password: hashPassword(password),
+          passwordEnc: await encPw(storePassword(password)),
           deviceId,
           deviceFp,
           deviceTraits,

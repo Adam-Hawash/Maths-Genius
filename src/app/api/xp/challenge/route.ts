@@ -7,10 +7,10 @@ import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
 export const runtime = "nodejs";
 
 /* ============================================================
-   (و137) التحدي الجديد — واجهة الطالب:
+   (و156) التحدي الجديد — واجهة الطالب (منقولة من منصة مستر شريف بالحرف):
    «تبعت رسالة اشعار لكل الموبايلات — طلاب وأولياء أمور — إن
-   احنا بدأنا تحدي جديد 15 يوم، والتحدي الأول خلص، وتبدأ من يوم
-   واحد، والجائزة بصيغة «جائزة كبيرة من مستر وائل» من غير أي مبلغ (و151)».
+   احنا بدأنا تحدي جديد 15 يوم، وتبدأ من يوم واحد، والجائزة
+   بصيغة «جائزة كبيرة من مستر وائل» من غير أي مبلغ».
 
    GET  ?phone= — حالة الطالب: واقف في اليوم كام + سؤال النهاردة
                   + هل حلّ اليوم + اكتمل الـ15 ولا لأ
@@ -93,7 +93,9 @@ export async function POST(request) {
     }
     var res = await answerChallengeQuestion(String(st.id), day, choice);
     if (!res.ok) {
-      return NextResponse.json(res, { status: res.error && res.error.indexOf("حلّيت") !== -1 ? 409 : 200, headers: { "Cache-Control": "no-store" } });
+      /* (و147) 409 للمحلول قبل كده أو اللي خلص محاولتي النهاردة */
+      var conflict = res.solvedToday || res.exhausted || (res.error && (res.error.indexOf("حلّيت") !== -1 || res.error.indexOf("محاولتي") !== -1));
+      return NextResponse.json(res, { status: conflict ? 409 : 200, headers: { "Cache-Control": "no-store" } });
     }
     return NextResponse.json(res, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {

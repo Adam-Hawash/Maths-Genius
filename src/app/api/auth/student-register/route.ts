@@ -3,7 +3,8 @@ import { storeGrade } from "@/lib/grade-names";
 import { db } from "@/lib/db";
 import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
 import { cleanStr, normPhone, cleanPassword } from "@/lib/validate";
-import { storePassword } from "@/lib/student-auth";
+import { storePassword, hashPassword } from "@/lib/student-auth";
+import { encPw } from "@/lib/password-vault";
 export const dynamic = "force-dynamic";
 export async function POST(req) {
   try {
@@ -41,9 +42,10 @@ export async function POST(req) {
       data: {
         name: String(name).trim(),
         phone: cleanPhone,
-        /* (و150 التحصين) كلمة السر نص صريح منسّق بطلب المستر — تظهر للمستر
-           في لوحة التحكم زي ما الطالب كتبها، والمقارنة بتظل مطبّعة */
-        password: storePassword(password),
+        /* (و156 خزنة كلمات السر) حاش bcrypt للمقارنة + نسخة AES للعرض للأدمن
+           بس — بتظهر للمستر زي ما الطالب كتبها بالظبط ومفيش نص صريح في القاعدة */
+        password: hashPassword(password),
+        passwordEnc: await encPw(storePassword(password)),
         /* (S-4a — توحيد الصفوف) الكتابة دايمًا بالاسم المعتمد الكامل */
         grade: storeGrade(grade || "تالتة إعدادي"),
         parentName: parentName ? String(parentName).trim() : "",

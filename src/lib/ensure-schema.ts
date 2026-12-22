@@ -121,6 +121,8 @@ var SCHEMA_COLUMNS = [
   ["Payment", "reviewedAt", "DATETIME", ""],
   ["Payment", "reviewedBy", "TEXT", "DEFAULT ''"],
   ["Student", "groupId", "TEXT", "DEFAULT ''"],
+  // (2026-و156) خزنة كلمات السر — نسخة AES من النص الصريح للعرض للأدمن بس
+  ["Student", "passwordEnc", "TEXT", "DEFAULT ''"],
   ["Exam", "targetGroupIds", "TEXT", "DEFAULT ''"],
   ["Homework", "targetGroupIds", "TEXT", "DEFAULT ''"],
   ["Book", "sourceUrl", "TEXT", "NOT NULL DEFAULT ''"],
