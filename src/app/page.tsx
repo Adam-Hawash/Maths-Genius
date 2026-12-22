@@ -100,6 +100,9 @@ function AdminGate() {
         try {
           useAppStore.getState().logout();
         } catch (e1) {}
+        try {
+          toast.error("انتهت جلسة الأدمن — سجّل دخول من جديد", { duration: 6000 });
+        } catch (eT) {}
       }
     }).catch(function() {
       if (!dead) setGateDone(true);

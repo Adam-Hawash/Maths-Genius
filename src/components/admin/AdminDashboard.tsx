@@ -249,7 +249,12 @@ export function AdminDashboard() {
           localStorage.removeItem("mg_admin_community_seen");
         } catch (e) {
         }
-        window.location.href = "/";
+        /* (و152) من غير Reload للصفحة كلها — خروج SPA هادي + رسالة واضحة */
+        toast.error("انتهت جلسة الأدمن — سجّل دخول من جديد", { duration: 6000 });
+        try {
+          useAppStore.getState().logout();
+        } catch (e2) {
+        }
       }
     }).catch(function() {
     });

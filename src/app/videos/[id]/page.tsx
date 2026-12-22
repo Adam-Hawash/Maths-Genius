@@ -29,7 +29,7 @@ export default function VideoDetailPage({ params }) {
           const data = await res.json();
           setVideo(data);
           if (data.isUnlocked && !data.isLocked) {
-            const tRes = await fetch(`/api/video-ticket?videoId=${videoId}&studentId=${encodeURIComponent(sId)}`);
+            const tRes = await fetch(`/api/video-ticket?videoId=${videoId}&studentId=${encodeURIComponent(sId)}&phone=${encodeURIComponent(currentStudent?.phone || "")}`);
             const tData = await tRes.json();
             if (tRes.ok && tData.ok && tData.ticket) setTicket(tData.ticket);
             else setTicketErr(tData.error || "الفيديو مش متاح — لو دفعت تواصل مع الإدارة");
@@ -114,7 +114,7 @@ export default function VideoDetailPage({ params }) {
     onClick={function() {
       setTicketErr("");
       const sId = student?.id || "";
-      fetch(`/api/video-ticket?videoId=${videoId}&studentId=${encodeURIComponent(sId)}`).then(function(r) {
+      fetch(`/api/video-ticket?videoId=${videoId}&studentId=${encodeURIComponent(sId)}&phone=${encodeURIComponent(student?.phone || "")}`).then(function(r) {
         return r.json();
       }).then(function(d) {
         if (d && d.ok && d.ticket) setTicket(d.ticket);

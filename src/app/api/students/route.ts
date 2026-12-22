@@ -5,6 +5,7 @@ import { makeLibsqlClient, ensureSchema } from "@/lib/ensure-schema";
 import { gradeWhere, storeGrade } from "@/lib/grade-names";
 import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
 import { passwordMatches } from "@/lib/student-auth";
+import { createStudentToken, getStudentSessionSecret, STUDENT_COOKIE, studentCookieOptions } from "@/lib/student-session";
 var schemaReady = null;
 function ensureStudentSchema() {
   if (!schemaReady) {
@@ -417,7 +418,24 @@ export async function GET(request) {
           });
         } catch (tErr2) {
         }
-        return NextResponse.json({ students: [{ ...scrubStudentOut(student), watchedVideoCount: 0 }], total: 1, page: 1, pageSize: 1, totalPages: 1 }, { headers: noStore });
+        /* (و152) جلسة الطالب الموقعة: الدخول الناجح بيزرع كوكي HttpOnly موقّع على السيرفر */
+        var res = NextResponse.json({ students: [{ ...scrubStudentOut(student), watchedVideoCount: 0 }], total: 1, page: 1, pageSize: 1, totalPages: 1 }, { headers: noStore });
+        try {
+          var sSecret = await getStudentSessionSecret();
+          var sToken = createStudentToken(student.id, sSecret);
+          var opts = studentCookieOptions(String(request.headers.get("x-forwarded-proto") || "").indexOf("https") !== -1);
+          res.cookies.set({
+            name: STUDENT_COOKIE,
+            value: sToken,
+            httpOnly: true,
+            sameSite: "lax",
+            secure: !!opts.secure,
+            path: "/",
+            maxAge: 90 * 24 * 60 * 60
+          });
+        } catch (eSess) {
+        }
+        return res;
       } catch (loginErr) {
         console.error("Student login error:", loginErr);
         return NextResponse.json(
