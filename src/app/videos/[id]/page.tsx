@@ -21,6 +21,12 @@ export default function VideoDetailPage({ params }) {
       }
     } catch (e) {
     }
+    async function askTicket(sObj) {
+      const tRes = await fetch(`/api/video-ticket?videoId=${videoId}&studentId=${encodeURIComponent((sObj && sObj.id) || "")}&phone=${encodeURIComponent((sObj && sObj.phone) || "")}`);
+      let tData = null;
+      try { tData = await tRes.json(); } catch (eJ) { tData = {}; }
+      return { tRes, tData };
+    }
     async function load() {
       try {
         const sId = currentStudent?.id || "";
@@ -29,10 +35,25 @@ export default function VideoDetailPage({ params }) {
           const data = await res.json();
           setVideo(data);
           if (data.isUnlocked && !data.isLocked) {
-            const tRes = await fetch(`/api/video-ticket?videoId=${videoId}&studentId=${encodeURIComponent(sId)}&phone=${encodeURIComponent(currentStudent?.phone || "")}`);
-            const tData = await tRes.json();
-            if (tRes.ok && tData.ok && tData.ticket) setTicket(tData.ticket);
-            else setTicketErr(tData.error || "الفيديو مش متاح — لو دفعت تواصل مع الإدارة");
+            let tk = await askTicket(currentStudent);
+            /* (و154) إصلاح ذاتي: فشل الملكية؟ حدّث الهوية من الجلسة الموقعة
+               على السيرفر وجرّب مرة واحدة بالحساب الطازة */
+            if (!(tk.tRes.ok && tk.tData && tk.tData.ok && tk.tData.ticket)) {
+              try {
+                const rr = await fetch("/api/student-session/refresh", { method: "POST" });
+                if (rr.ok) {
+                  const rd = await rr.json();
+                  if (rd && rd.ok && rd.student && rd.student.id) {
+                    currentStudent = rd.student;
+                    try { localStorage.setItem("mg_student", JSON.stringify(rd.student)); } catch (eLs) {}
+                    setStudent(rd.student);
+                    tk = await askTicket(currentStudent);
+                  }
+                }
+              } catch (eR) {}
+            }
+            if (tk.tRes.ok && tk.tData && tk.tData.ok && tk.tData.ticket) setTicket(tk.tData.ticket);
+            else setTicketErr((tk.tData && tk.tData.error) || "الفيديو مش متاح — لو دفعت تواصل مع الإدارة");
           }
         }
       } catch (e) {

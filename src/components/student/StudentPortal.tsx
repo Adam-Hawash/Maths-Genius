@@ -947,6 +947,31 @@ function VideosTab({ videos, watchedIds, approvedVideoIds, studentId, grade, vid
       } else if (res.status === 402) {
         setPendingPaymentVideo({ id: video.id, title: video.title, price: video.price || 0, grade });
         setView("student-payment");
+      } else if ((studentId || "").length > 0 && !openPlayModal.__healed) {
+        /* (و154) إصلاح ذاتي: فشل الملكية؟ حدّث الهوية من الجلسة الموقعة
+           على السيرفر (الإثبات الرسمي) وجرّب مرة واحدة بحساب طازة —
+           بيقفل حالة الطالب المسجل اللي بياخد «غير مصرح» غلط */
+        openPlayModal.__healed = true;
+        fetch("/api/student-session/refresh", { method: "POST" }).then(function(rr) {
+          return rr.json().then(function(rd) {
+            return { ok: rr.ok, rd };
+          });
+        }).then(function(rr) {
+          setTimeout(function() { openPlayModal.__healed = false; }, 1500);
+          if (rr.ok && rr.rd && rr.rd.ok && rr.rd.student && rr.rd.student.id) {
+            try {
+              useAppStore.getState().setCurrentStudent(rr.rd.student);
+            } catch (eSet) {}
+            setTimeout(function() { openPlayModal(video); }, 120);
+          } else if (rr.rd && rr.rd.error === "no_session") {
+            toast.error("الجلسة اتبلغت — اعمل خروج ودخول بحسابك مرة واحدة وهتظبط نهائيًا", { duration: 6e3 });
+          } else {
+            toast.error((res.d && res.d.error) || "الفيديو مش متاح — لو دفعت تواصل مع الإدارة", { duration: 6e3 });
+          }
+        }).catch(function() {
+          setTimeout(function() { openPlayModal.__healed = false; }, 1500);
+          toast.error((res.d && res.d.error) || "الفيديو مش متاح — لو دفعت تواصل مع الإدارة", { duration: 6e3 });
+        });
       } else {
         toast.error(res.d.error || "الفيديو مش متاح — لو دفعت تواصل مع الإدارة", { duration: 6e3 });
       }
