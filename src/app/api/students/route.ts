@@ -5,6 +5,7 @@ import { verifyAdminRequest, getSessionSecret } from "@/lib/admin-session";
 import { makeLibsqlClient, ensureSchema } from "@/lib/ensure-schema";
 import { gradeWhere, storeGrade } from "@/lib/grade-names";
 import { rateLimitRequest, clientIp } from "@/lib/rate-limit";
+import { checkLock, recordLoginFail, recordLoginSuccess, lockMessage } from "@/lib/login-lockout";
 import { passwordMatches, storePassword, looksHashed, hashPassword } from "@/lib/student-auth";
 import { encPw, adminPasswordOut, kickPasswordVaultBackfill } from "@/lib/password-vault";
 import { createStudentToken, getStudentSessionSecret, STUDENT_COOKIE, studentCookieOptions } from "@/lib/student-session";
@@ -192,6 +193,17 @@ export async function GET(request) {
         message: "محاولات دخول كتير أوي — استنى دقيقة وجرّب تاني"
       });
       if (loginBlocked) return loginBlocked;
+      var noStore0 = { "Cache-Control": "no-store" };
+      /* (و157) الحارس الأمين — قفل تصاعدي على دخول الطالب بالحاسوب */
+      var lockKeyPhone0 = String(phone || "").replace(/[^0-9]/g, "").slice(-11);
+      var lockSubject0 = "student:" + (lockKeyPhone0 || clientIp(request));
+      try {
+        var stuLock0 = await checkLock(lockSubject0);
+        if (stuLock0.locked) {
+          return NextResponse.json({ students: [], total: 0, page: 1, pageSize: 1, totalPages: 0, reason: "locked", error: lockMessage(stuLock0.minutesLeft) }, { status: 429, headers: noStore0 });
+        }
+      } catch (eLK0) {
+      }
       var password = searchParams.get("password") || "";
       var candidates = [];
       try {
@@ -279,7 +291,16 @@ export async function GET(request) {
         var storedPw = String(student.password || "");
         var pwOk = passwordMatches(storedPw, password);
         if (!password || !pwOk) {
+          /* (و157) غلطة دخول — بتتسجّل في القفل التصاعدي */
+          try {
+            await recordLoginFail(lockSubject0);
+          } catch (eLF0) {
+          }
           return NextResponse.json({ students: [], total: 0, page: 1, pageSize: 1, totalPages: 0, reason: "wrong_password" }, { status: 403, headers: noStore });
+        }
+        try {
+          await recordLoginSuccess(lockSubject0); /* دخول صح — صفر العد */
+        } catch (eLS0) {
         }
         /* (و150 التحصين) اتشالت «الترقية لبكريبت بعد أول دخول» — هي كانت اللي
            بتحوّل كلمات سر الطلاب لحاشات مش مقروءة في لوحة التحكم وتخلي

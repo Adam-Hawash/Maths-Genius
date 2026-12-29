@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { Flame, Search, Undo2, PlusCircle, Pencil, RotateCcw, Dices, Trash2, Loader2, Sparkles, Rocket, AlertTriangle } from "lucide-react";
+import { Flame, Search, Undo2, PlusCircle, Pencil, RotateCcw, Dices, Trash2, Loader2, Sparkles, Rocket, AlertTriangle, Coins } from "lucide-react";
 
 var SCROLL = "max-h-96 overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-stone-300 dark:[&::-webkit-scrollbar-thumb]:bg-stone-700";
 
@@ -27,14 +27,20 @@ export function XpAdminTool() {
   var [loading, setLoading] = useState(false);
   var [busy, setBusy] = useState("");
   var [q, setQ] = useState("");
+  var [gradeF, setGradeF] = useState("");
   var [editFor, setEditFor] = useState(null);
   var [editVal, setEditVal] = useState("");
+  var [ptsFor, setPtsFor] = useState(null);
+  var [ptsVal, setPtsVal] = useState("");
   var [confirmNew, setConfirmNew] = useState(false);
 
-  var load = useCallback(async function(query) {
+  var load = useCallback(async function(query, grade) {
     setLoading(true);
     try {
-      var r = await fetch("/api/admin/xp-admin" + (query ? "?q=" + encodeURIComponent(query) : ""), { cache: "no-store" });
+      var parts = [];
+      if (query) parts.push("q=" + encodeURIComponent(query));
+      if (grade) parts.push("grade=" + encodeURIComponent(grade));
+      var r = await fetch("/api/admin/xp-admin" + (parts.length ? "?" + parts.join("&") : ""), { cache: "no-store" });
       var d = await r.json();
       if (d && d.ok) setData(d);
       else toast.error(String((d || {}).error || "مشكلة في التحميل"));
@@ -56,7 +62,7 @@ export function XpAdminTool() {
       var d = await r.json();
       if (d && d.ok) {
         toast.success(okMsg || "تم");
-        await load(q);
+        await load(q, gradeF);
         return d;
       } else {
         toast.error(String((d || {}).error || "فشل التنفيذ"));
@@ -67,6 +73,42 @@ export function XpAdminTool() {
       setBusy("");
     }
     return null;
+  }
+
+  function ParticipantCard(row) {
+    return <div className="rounded-xl border p-3 space-y-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="font-bold text-sm">{row.name}</span>
+          <Badge variant="outline" className="text-[10px]">{row.grade || "بدون صف"}</Badge>
+          <Badge className="text-[10px] bg-orange-500 text-white">سؤال {row.pos} من {data && data.challenge ? data.challenge.totalDays : 15}</Badge>
+          <Badge variant="outline" className="text-[10px]">نقاط التحدي: {row.challengePoints}</Badge>
+          <Badge variant="outline" className="text-[10px]">الرصيد: {row.xpBalance}</Badge>
+          {row.solvedToday ? <Badge className="text-[10px] bg-emerald-500 text-white">حلّ النهاردة ✓</Badge> : <Badge variant="outline" className="text-[10px]">ما حلّش النهاردة</Badge>}
+        </div>
+        <div className="flex items-center gap-1 flex-wrap">
+          <Button size="sm" variant="outline" className="h-7 text-[11px] gap-1" disabled={!!busy} onClick={function() {
+      act({ action: "challenge_day_shift", studentId: row.studentId, shift: 1 }, "عدّيت لـ " + row.name + " يوم للأمام (سؤال " + Math.min(row.pos + 1, 15) + ")");
+    }}>
+            <PlusCircle className="size-3" /> زوّد له يوم
+          </Button>
+          <Button size="sm" variant="outline" className="h-7 text-[11px] gap-1" disabled={!!busy} onClick={function() {
+      act({ action: "challenge_day_shift", studentId: row.studentId, shift: -1 }, "رجّعت لـ " + row.name + " يوم (سؤال " + Math.max(1, row.pos - 1) + ")");
+    }}>
+            <Undo2 className="size-3" /> نقّص له يوم
+          </Button>
+          <Button size="sm" variant="outline" className="h-7 text-[11px] gap-1" disabled={!!busy} onClick={function() {
+      setPtsFor(row);
+      setPtsVal("");
+    }}>
+            <Coins className="size-3" /> زوّد/خصم نقاط
+          </Button>
+          <Button size="sm" variant="ghost" className="h-7 text-[11px] gap-1 text-red-600 hover:text-red-700" disabled={!!busy} onClick={function() {
+      act({ action: "reset_student_challenge", studentId: row.studentId }, "أعدت التحدي لـ " + row.name + " من الأول");
+    }}>
+            <RotateCcw className="size-3" /> إعادة التحدي من الأول
+          </Button>
+        </div>
+      </div>;
   }
 
   function XpRowControls(row) {
@@ -125,6 +167,20 @@ export function XpAdminTool() {
               زرار واحد بيلغي التحدي الشغّال، وبيمسح كل السلاسل ولوحات الترتيب القديمة (ساحة + فلاش كاردز)، وبيبدأ تحدي جديد 15 يوم (15 سؤال من السهل للصعب — الجائزة {data && data.challenge ? data.challenge.prize : "جائزة كبيرة من مستر وائل"}) من يوم 1 للكل، وبيبعت إشعار لكل الموبايلات (طلاب + أولياء أمور) — كل ده مرة واحدة وبس.
             </p>
             {data && data.challenge && data.challenge.startDay ? <p className="text-[10px] text-muted-foreground">التحدي الحالي بدأ يوم: <span dir="ltr" className="font-bold">{data.challenge.startDay}</span> · عدد السلاسل: {data.xp ? data.xp.length : 0}</p> : null}
+            {data && data.challenge ? <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-lg border border-amber-400/50 bg-amber-500/10 px-2 py-2 text-center">
+                <p className="text-[10px] text-muted-foreground">احنا في اليوم</p>
+                <p className="text-lg font-black text-amber-700 dark:text-amber-400" dir="ltr">{data.challenge.dayNow || 1} / {data.challenge.totalDays || 15}</p>
+              </div>
+              <div className="rounded-lg border border-sky-400/50 bg-sky-500/10 px-2 py-2 text-center">
+                <p className="text-[10px] text-muted-foreground">فاضل</p>
+                <p className="text-lg font-black text-sky-700 dark:text-sky-400" dir="ltr">{data.challenge.daysLeft || 0} يوم</p>
+              </div>
+              <div className="rounded-lg border border-emerald-400/50 bg-emerald-500/10 px-2 py-2 text-center">
+                <p className="text-[10px] text-muted-foreground">مشاركين</p>
+                <p className="text-lg font-black text-emerald-700 dark:text-emerald-400" dir="ltr">{data.challenge.participantsCount || 0}</p>
+              </div>
+            </div> : null}
             <Button className="w-full gap-2 font-black bg-red-600 hover:bg-red-700 text-white" disabled={!!busy || loading} onClick={function() {
     setConfirmNew(true);
   }}>
@@ -146,7 +202,7 @@ export function XpAdminTool() {
       }} placeholder="ابحث باسم الطالب أو رقم تليفونه..." className="pr-9 text-sm" dir="rtl" />
             </div>
             <Button size="sm" disabled={loading} onClick={function() {
-      load(q);
+      load(q, gradeF);
     }}>ابحث</Button>
           </div>
 
@@ -182,6 +238,40 @@ export function XpAdminTool() {
                           </div>
                           {XpRowControls(row)}
                         </div>;
+      })}
+              </div>}
+          </div>
+
+          {
+    /* (و157) المشاركون في تحدي XP اليومي + فلترة الصف — بطلب المستر:
+       «يظهر عدد الطلاب اللي شاركوا في التحدي وكل طالب معاه كام نقطة
+       واقدر اجيب الصفوف... ازود للطالب ده 20 نقطة انقص للطالب ده» */
+  }
+          <div className="rounded-xl border-2 border-orange-500/40 bg-orange-500/5 p-3 space-y-3">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Flame className="size-4 text-orange-500" />
+              <h4 className="font-black text-sm flex-1">الطلاب المشاركين في تحدي XP اليومي ({data && data.participants ? data.participants.length : 0})</h4>
+              <select
+                value={gradeF}
+                onChange={function(e) {
+      setGradeF(e.target.value);
+      load(q, e.target.value);
+    }}
+                className="rounded-lg border border-border bg-background px-2 py-1.5 text-xs font-bold"
+                dir="rtl"
+              >
+                <option value="">كل الصفوف</option>
+                {(data && data.grades || []).map(function(g) {
+      return <option key={g} value={g}>{g}</option>;
+    })}
+              </select>
+            </div>
+            <p className="text-[10px] text-muted-foreground leading-relaxed">
+              كل طالب مشارك معاه موقعه في التحدي ونقاطه — تقدر تزوّد/تخصم نقاط، تزوّد/تخصم يوم لو حضرش، أو تعيد التحدي له من الأول.
+            </p>
+            {!data || !data.participants || data.participants.length === 0 ? <p className="text-xs text-muted-foreground py-2">لسه مفيش طالب شارك في التحدي{gradeF ? " في الصف " + gradeF : ""}</p> : <div className={SCROLL + " space-y-2"}>
+                {data.participants.map(function(row) {
+        return <div key={row.studentId}>{ParticipantCard(row)}</div>;
       })}
               </div>}
           </div>
@@ -274,6 +364,28 @@ export function XpAdminTool() {
             <Button className="w-full" disabled={!!busy} onClick={async function() {
         var d = await act({ action: "xp_set", studentId: editFor && editFor.studentId, streak: Number(editVal) || 0 }, "عدّلت السلسلة");
         if (d) setEditFor(null);
+      }}>
+              {busy ? <Loader2 className="size-4 animate-spin" /> : "احفظ"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!ptsFor} onOpenChange={function(o) {
+      if (!o) setPtsFor(null);
+    }}>
+        <DialogContent className="max-w-sm" dir="rtl">
+          <DialogHeader>
+            <DialogTitle className="text-sm">تعديل رصيد {ptsFor ? ptsFor.name : ""}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-xs text-muted-foreground leading-relaxed">اكتب عدد النقاط: رقم موجب للإضافة وسالب للخصم (مثلاً 20 يزود 20 نقطة، -20 يخصم 20 نقطة).</p>
+            <Input type="number" value={ptsVal} onChange={function(e) {
+        setPtsVal(e.target.value);
+      }} dir="ltr" className="text-center font-black text-lg" />
+            <Button className="w-full" disabled={!!busy} onClick={async function() {
+        var d = await act({ action: "points_adjust", studentId: ptsFor && ptsFor.studentId, amount: Number(ptsVal) || 0 }, "عدّلت الرصيد");
+        if (d) setPtsFor(null);
       }}>
               {busy ? <Loader2 className="size-4 animate-spin" /> : "احفظ"}
             </Button>

@@ -1,7 +1,8 @@
 // @ts-nocheck
 import { NextResponse } from "next/server";
 import { db, safeWrite } from "@/lib/db";
-import { ADMIN_COOKIE, createAdminToken, getSessionSecret } from "@/lib/admin-session";
+import { ADMIN_COOKIE, createAdminToken, getSessionSecret, SESSION_MAX_AGE_SECONDS } from "@/lib/admin-session";
+import { checkLock, recordLoginFail, recordLoginSuccess, lockMessage } from "@/lib/login-lockout";
 import bcrypt from "bcryptjs";
 export var maxDuration = 10;
 /* (و132) بيانات الأدمن من البيئة بس بالحرف بطلب المستر:
@@ -49,6 +50,16 @@ export async function POST(request) {
   };
   var cleanEmail = squash(email);
   var ip = clientIp(request);
+  /* (و157) الحارس الأمين — القفل التصاعدي في القاعدة بدل الذاكرة:
+     5 محاولات → 5د → 20د → 80د وهكذا — والأرقام من SiteConfig */
+  var lockSubject = "admin:" + cleanEmail;
+  try {
+    var lockSt = await checkLock(lockSubject);
+    if (lockSt.locked) {
+      return NextResponse.json({ error: lockMessage(lockSt.minutesLeft) }, { status: 429 });
+    }
+  } catch (eL) {
+  }
   try {
     var rec = failLog[ip];
     if (rec && rec.until > Date.now()) {
@@ -59,14 +70,8 @@ export async function POST(request) {
   }
   var deny = function(msg) {
     try {
-      var now = Date.now();
-      var r = failLog[ip];
-      if (!r || now - r.firstAt > FAIL_WINDOW) {
-        failLog[ip] = { n: 1, firstAt: now, until: 0 };
-      } else {
-        r.n++;
-        if (r.n >= FAIL_MAX) r.until = now + LOCK_MS;
-      }
+      /* (و157) تسجيل المحاولة في القفل التصاعدي بالقاعدة */
+      recordLoginFail(lockSubject).catch(function() { });
     } catch (eF) {
     }
     return NextResponse.json({ error: msg || "البريد أو كلمة المرور غلط" }, { status: 401 });
@@ -201,13 +206,17 @@ export async function POST(request) {
     } catch (eH) {}
     var adminWithoutPassword = { id: admin.id, email: admin.email, name: admin.name, createdAt: admin.createdAt, updatedAt: admin.updatedAt };
     var secret = await getSessionSecret();
-    var token = createAdminToken(String(admin.id), secret);
+    var token = await createAdminToken(String(admin.id), secret);
     var isHttps = false;
     try {
       isHttps = (request.headers.get("x-forwarded-proto") || "") === "https" || (new URL(request.url).protocol || "") === "https:";
     } catch (eU) {
     }
     delete failLog[ip];
+    try {
+      await recordLoginSuccess(lockSubject); /* دخول صح — صفر العد */
+    } catch (eS) {
+    }
     var res = NextResponse.json({
       message: "تم تسجيل الدخول",
       admin: adminWithoutPassword
@@ -218,7 +227,8 @@ export async function POST(request) {
       httpOnly: true,
       sameSite: "lax",
       path: "/",
-      maxAge: 90 * 24 * 60 * 60,
+      /* (و157) الجلسة الزمنية — 12 ساعة بس، مش 90 يوم */
+      maxAge: SESSION_MAX_AGE_SECONDS,
       secure: isHttps
     });
     return res;

@@ -2,7 +2,44 @@ import { cookies, headers } from "next/headers";
 import crypto from "crypto";
 import { db } from "@/lib/db";
 export const ADMIN_COOKIE = "mg_admin_sess";
-const SESSION_DAYS = 90;
+/* (و157) الجلسة الزمنية — بالحرف بطلب المستر:
+   «المنصة كانت حافظة ان ده ادمن فبتدخلني على طول — انا عايزها بوقت مش بالجهاز».
+   الجلسة كوكي HttpOnly صالحة 12 ساعة بس — من غير أي حفظ دائم على الجهاز،
+   وبعد الـ 12 ساعة لازم دخول جديد بكلمة السر. وعصر الجلسة (epoch): أي
+   bump بيقتل كل الكوكيز القديمة فورًا حتى لو لسه داخل وقتها. */
+export var SESSION_HOURS = 12;
+export var SESSION_MAX_AGE_SECONDS = SESSION_HOURS * 60 * 60;
+
+/* عصر جلسات الأدمن — رقم في SiteConfig بيزيد بـ bumpAdminEpoch فكل
+   التوكنات الموقعة بعصر أقدم بترفض فورًا (خروج جماعي لأي جهاز). */
+export async function getAdminEpoch() {
+  try {
+    var row = await db.siteConfig.findUnique({ where: { key: "admin_session_epoch" } });
+    var n = parseInt(String(row && row.value || "0"), 10);
+    if (isFinite(n) && n > 0) return n;
+    await db.siteConfig.create({ data: { key: "admin_session_epoch", value: "1" } }).catch(function() { });
+    return 1;
+  } catch (e) {
+    return 1;
+  }
+}
+
+export async function bumpAdminEpoch() {
+  var cur = await getAdminEpoch();
+  var next = cur + 1;
+  try {
+    await db.siteConfig.upsert({
+      where: { key: "admin_session_epoch" },
+      create: { key: "admin_session_epoch", value: String(next) },
+      update: { value: String(next) }
+    });
+  } catch (eU) {
+    try {
+      await db.$executeRawUnsafe("INSERT OR REPLACE INTO SiteConfig (key, value, updatedAt) VALUES ('admin_session_epoch', ?, CURRENT_TIMESTAMP)", String(next));
+    } catch (eR) { }
+  }
+  return next;
+}
 /* (و151) علم التدوير اترقّى لـ v2 — السر القديم اتسرّب في bundle المنصة واتنشر لكل زائر (اكتشفه الفاحص) — أول إقلاع بعد النشر بيلد سر جلسات أدمن جديد تمامًا فكل الكوكي القديمة بتبقى ملغاة */
 var secretRotChecked = false;
 async function ensureSecretRotated() {
@@ -63,9 +100,11 @@ export async function getSessionSecret() {
     return crypto.createHash("sha256").update(String(process.env.DATABASE_URL || process.env.TURSO_DATABASE_URL || "mg") + ":mg-admin-session").digest("hex");
   }
 }
-export function createAdminToken(adminId, secret) {
-  var exp = Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1e3;
-  var payload = String(adminId) + "." + exp;
+export async function createAdminToken(adminId, secret) {
+  var epoch = await getAdminEpoch();
+  var exp = Date.now() + SESSION_MAX_AGE_SECONDS * 1e3;
+  /* توكن 4 أجزاء: id.epoch.exp.sig — التوكنات القديمة (3 أجزاء) بترفض فورًا */
+  var payload = String(adminId) + "." + epoch + "." + exp;
   var sig = crypto.createHmac("sha256", secret).update(payload).digest("hex");
   return payload + "." + sig;
 }
@@ -82,15 +121,18 @@ function timingEq(a, b) {
 export async function verifyAdminToken(token, expectedAdminId) {
   var t = String(token || "");
   var parts = t.split(".");
-  if (parts.length !== 3) return "";
+  if (parts.length !== 4) return ""; /* التوكن القديم 3 أجزاء = مش صالح */
   var adminId = parts[0];
-  var exp = parseInt(parts[1], 10);
-  var sig = parts[2];
-  if (!adminId || !exp || !isFinite(exp) || exp < Date.now()) return "";
+  var epoch = parseInt(parts[1], 10);
+  var exp = parseInt(parts[2], 10);
+  var sig = parts[3];
+  if (!adminId || !epoch || !exp || !isFinite(exp) || exp < Date.now()) return "";
   if (expectedAdminId && adminId !== String(expectedAdminId)) return "";
   try {
+    var curEpoch = await getAdminEpoch();
+    if (epoch !== curEpoch) return ""; /* عصر أقدم = الجلسة اتلغت جماعيًا */
     var secret = await getSessionSecret();
-    var expect = crypto.createHmac("sha256", secret).update(adminId + "." + exp).digest("hex");
+    var expect = crypto.createHmac("sha256", secret).update(adminId + "." + epoch + "." + exp).digest("hex");
     if (!timingEq(sig, expect)) return "";
   } catch (e) {
     return "";
