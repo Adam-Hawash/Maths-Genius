@@ -52,7 +52,11 @@ async function findStudentByPhone(rawPhone) {
 
 function statusOk(s) {
   var v = String((s && s.status) || "");
-  return v === "approved" || v === "paid";
+  /* (و159) «active» اتضافت — الطالب المسجل من صفحة التسجيل حالته active
+     وهو بيستخدم المنصة عادي، فتحدي الـ XP والإشعار لازم يوصل له زي
+     باقي الطلاب بالحرف بطلب المستر: «انا عاوزها كده بس زي في منصة
+     مستر وائل» — الطلاب القدام كمان اتحولوا approved في أول تشغيل */
+  return v === "approved" || v === "paid" || v === "active";
 }
 
 export async function GET(request) {

@@ -99,6 +99,37 @@ function ensureStudentSchema() {
         }
       } catch (eReset6) {
       }
+      /* (و159) توحيد حالة الطلاب مع منصة مستر شريف بالحرف — سبب شكوى المستر:
+         «انا بدخل المنصة في منصة مستر شريف بتيجي كده، انا عاوزها كده بس
+         زي في منصة مستر وائل» — الطلاب المسجلين من صفحة التسجيل حالتهم
+         «active» فكانوا بيقدروا يدخلوا المنصة عادي لكن تحدي الـ XP بيرفضهم
+         (بيقبل approved/paid بس) فالكارت الأسود والإشعار ما بيجيش لهم خالص.
+         التحويل ده مرة واحدة بعلامة siteConfig — كل الطلاب بقوا مقبولين
+         زي منصة مستر شريف بالظبط (نفس الكود ونفس العلامة). */
+      try {
+        var migFlag = null;
+        try {
+          migFlag = await db.siteConfig.findUnique({ where: { key: "status_active_migration_v1" } });
+        } catch (eM0) {
+        }
+        if (!migFlag || migFlag.value !== "1") {
+          var migrated = 0;
+          try {
+            migrated = await db.$executeRawUnsafe("UPDATE Student SET status = 'approved' WHERE status = 'active'");
+          } catch (eM1) {
+          }
+          try {
+            await db.siteConfig.create({ data: { key: "status_active_migration_v1", value: "1" } });
+          } catch (eM2) {
+            try {
+              await db.siteConfig.update({ where: { key: "status_active_migration_v1" }, data: { value: "1" } });
+            } catch (eM3) {
+            }
+          }
+          if (migrated > 0) console.log("[status-migration-v1] تم تحويل " + migrated + " طالب من active إلى approved — تحدي الـ XP والإشعار هييجي لكل الطلاب زي منصة مستر شريف");
+        }
+      } catch (eMig) {
+      }
     }();
   }
   return schemaReady;
