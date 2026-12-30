@@ -50,6 +50,7 @@ import { StudentComplaints } from "@/components/student/StudentComplaints";
 import { XpChallengeModal } from "@/components/student/XpChallengeModal";
 import { XpDailyChallenge } from "@/components/student/XpDailyChallenge";
 import { XpAnnouncementModal } from "@/components/student/XpAnnouncementModal";
+import { XpEntryBanner } from "@/components/student/XpEntryBanner";
 import { InstallPwaButton } from "@/components/InstallPwaButton";
 import { BooksTab } from "@/components/student/BooksTab";
 import { useAntiCheat, AntiCheatModal, AntiCheatBadge } from "@/components/student/useAntiCheat";
@@ -403,6 +404,12 @@ function StudentPortalInner() {
          «أول ما الطالب يفتح المنصة يجي له الإشعار وكده» */
     }
           <XpChallengeModal studentName={currentStudent?.name?.split(" ")[0] || ""} />
+          {
+      /* (و160) بانر إشعار تحدي الـ XP الدائم — في نفس مستوى البانر العلوي
+         بطلب المستر: «الاشعار عايزه يجي في نفس مستوى البانر — مفيش اي افعال»
+         — بيظهر في كل دخول للمنصة ويوضح حالة التحدي + التجديد التلقائي */
+    }
+          <XpEntryBanner />
           {
       /* Welcome Card + Quick Actions on top */
     }

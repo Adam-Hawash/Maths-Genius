@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { Flame, Search, Undo2, PlusCircle, Pencil, RotateCcw, Dices, Trash2, Loader2, Sparkles, Rocket, AlertTriangle, Coins } from "lucide-react";
+import { Flame, Search, Undo2, PlusCircle, Pencil, RotateCcw, Dices, Trash2, Loader2, Sparkles, Rocket, AlertTriangle, Coins, CalendarDays } from "lucide-react";
 
 var SCROLL = "max-h-96 overflow-y-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-stone-300 dark:[&::-webkit-scrollbar-thumb]:bg-stone-700";
 
@@ -149,6 +149,30 @@ export function XpAdminTool() {
               </p>
             </div>
           </div>
+
+          {
+    /* (و160) كارت «التحدي ده وصل ليوم كام؟» — بالحرف بطلب المستر:
+       «انا اعرف التحدي ده اليوم كام من ساعه ما نزل؟ ده اليوم كام من ساعه ما نزل؟»
+       + التجديد التلقائي للتحدي التاني والأخير لللي خلصوا الـ15 */
+  }
+          <div className="rounded-xl border-2 border-sky-500/50 bg-sky-500/5 p-3 space-y-2">
+            <div className="flex items-center gap-2">
+              <CalendarDays className="size-4 text-sky-600 shrink-0" />
+              <h4 className="font-black text-sm">التحدي ده وصل ليوم كام من ساعة ما نزل؟</h4>
+            </div>
+            {data && data.challenge && data.challenge.startDay ? <p className="text-[12px] font-bold leading-relaxed">
+              التحدي نزل يوم <span dir="ltr" className="font-black text-sky-700 dark:text-sky-400">{data.challenge.startDay}</span>
+              {' '}— احنا النهاردة في <span className="font-black text-amber-700 dark:text-amber-400">اليوم {data.challenge.dayNow || 1} من {data.challenge.totalDays || 15}</span>
+              {' '}من التحدي الأول — وفاضل <span className="font-black">{data.challenge.daysLeft || 0}</span> يوم.
+            </p> : <p className="text-[11px] text-muted-foreground">مفيش تاريخ بداية مسجّل لسه.</p>}
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              التحدي التاني والأخير (20 يوم) بيبدأ تلقائيًا لأي طالب يخلص الـ15/15 — دخلوه{' '}<span className="font-black text-foreground">{data && data.challenge ? data.challenge.challenge2Count || 0 : 0}</span>
+              {' '}طالب لحد دلوقتي
+              {data && data.challenge && data.challenge.challenge2MaxPos ? <> — أعلى تقدم: <span dir="ltr" className="font-black">اليوم {data.challenge.challenge2MaxPos} من {data.challenge.challenge2Days || 20}</span> ({data.challenge.challenge2TopName || "طالب"})</> : null}
+              {data && data.challenge && data.challenge.challenge2Done ? <> — وخلّصوا الـ{data.challenge.challenge2Days || 20}/{data.challenge.challenge2Days || 20}: {data.challenge.challenge2Done} طالب 🏆</> : null}.
+            </p>
+          </div>
+
           <Button className="w-full gap-2 font-black" disabled={!!busy || loading} onClick={function() {
     act({ action: "repair_now" }, "تم الترميم — الطلاب رجعوا من حيث ما وقفوا");
   }}>
